@@ -198,6 +198,16 @@ final class TeslaDispatcher {
 
         checkForSessionUpdate(message: message, handler: handler)
 
+        // A fault reply (e.g. RESPONSE_MTU_EXCEEDED, teslamotors/vehicle-command#472) does not pass
+        // response authentication. Hand it to the waiter so the caller sees the fault code instead of
+        // a silent timeout. It carries no vehicle data, so nothing unauthenticated is shown as data.
+        if message.signedMessageStatus.signedMessageFault.rawValue != 0 {
+            message.signatureData = Signatures_SignatureData()
+            message.payload = nil
+            handler.yield(message)
+            return
+        }
+
         do {
             if case .aesGcmResponseData? = message.signatureData.sigType {
                 let session = lock.dashWithLock { sessions[key.domain] }
