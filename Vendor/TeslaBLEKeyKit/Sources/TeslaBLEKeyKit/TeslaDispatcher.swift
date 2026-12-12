@@ -248,6 +248,13 @@ final class TeslaDispatcher {
             return
         }
 
+        // The vehicle answers an unknown key with session info whose status is KEY_NOT_ON_WHITELIST.
+        // Never treat that as an established session; startSession reports it as keyNotPaired.
+        if let info = try? Signatures_SessionInfo(serializedBytes: encodedInfo), info.status != .ok {
+            Log.info("Session info refused, status=\(info.status)")
+            return
+        }
+
         let domain = handler.key.domain
         guard let session = lock.dashWithLock({ sessions[domain] }) else {
             return
