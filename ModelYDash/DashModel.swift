@@ -65,8 +65,7 @@ final class DashModel: ObservableObject {
             guard let self, generation == id else { return }
             var lastCharge: Date?
             while !Task.isCancelled && generation == id {
-                let needsCharge = lastCharge.map { Date().timeIntervalSince($0) >= 15 } ?? true
-                let data = try await link.driveAndCharge(includeCharge: needsCharge)
+                let data = try await link.read(.drive)
                 guard generation == id else { return }
                 let now = Date()
                 if data.hasDriveState {
@@ -81,19 +80,23 @@ final class DashModel: ObservableObject {
                     case .d?: sample.gear = "D"
                     default: sample.gear = nil
                     }
-                    sample.driveTime = d.hasTimestamp && d.timestamp.seconds > 0
-                        ? Date(timeIntervalSince1970: Double(d.timestamp.seconds) + Double(d.timestamp.nanos) / 1e9)
-                        : now
+                    // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
+                    // which would make fresh readings look stale.
+                    sample.driveTime = now
                 } else {
                     sample.speed = nil
                     sample.gear = nil
                     sample.driveTime = nil
                 }
-                if needsCharge {
+                // Battery is a separate request every ~15 s; a failure only blanks the battery card.
+                if lastCharge.map({ now.timeIntervalSince($0) >= 15 }) ?? true {
                     lastCharge = now
-                    sample.battery = data.hasChargeState && data.chargeState.optionalBatteryLevel != nil
-                        ? DashSample.percent(Int(data.chargeState.batteryLevel)) : nil
-                    sample.chargeTime = sample.battery == nil ? nil : now
+                    if let charge = try? await link.read(.charge), generation == id,
+                       charge.hasChargeState, charge.chargeState.optionalBatteryLevel != nil {
+                        sample.battery = DashSample.percent(Int(charge.chargeState.batteryLevel))
+                        sample.chargeTime = sample.battery == nil ? nil : Date()
+                    }
+                    guard generation == id else { return }
                 }
                 guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
                     throw DashError.invalidPacket

@@ -71,10 +71,14 @@ final class TeslaDispatcher {
             defer { receiver.close() }
 
             do {
-                _ = try await receiver.messages().firstValue(timeout: connector.retryInterval)
-                try await session.waitUntilReady()
-                Log.info("Session established for domain \(domain)")
-                return
+                let reply = try await receiver.messages().firstValue(timeout: connector.retryInterval)
+                if session.isReady {
+                    Log.info("Session established for domain \(domain)")
+                    return
+                }
+                // A refusal (e.g. unknown key) carries no valid session info; waiting would hang forever.
+                if let refusal = protocolError(from: reply) { throw refusal }
+                throw TeslaError.timeout
             } catch {
                 if !shouldRetry(error) {
                     if session.isReady {

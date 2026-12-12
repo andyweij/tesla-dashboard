@@ -375,8 +375,8 @@ extension BLEConnection: CBPeripheralDelegate {
                     self.receiveContinuation?.yield(message)
                 }
             } catch {
+                // A bad frame must not end the stream: later replies would be lost and every read would time out.
                 Log.error("Framer error:", Log.errorSummary(error))
-                self.receiveContinuation?.finish()
             }
         }
     }
