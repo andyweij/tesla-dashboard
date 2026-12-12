@@ -65,8 +65,16 @@ final class DashModel: ObservableObject {
             guard let self, generation == id else { return }
             var lastCharge: Date?
             while !Task.isCancelled && generation == id {
-                let needsCharge = lastCharge.map { Date().timeIntervalSince($0) >= 15 } ?? true
-                let data = try await link.driveAndCharge(includeCharge: needsCharge)
+                let data: CarServer_VehicleData
+                do { data = try await link.read(.drive) }
+                catch where Self.isOversizedReply(error) {
+                    // Known firmware issue: the drive reply can exceed the vehicle's BLE reply cap.
+                    // Keep trying; stale speed still clears itself after 3 s.
+                    guard generation == id else { return }
+                    message = Self.oversizedMessage
+                    try await Task.sleep(nanoseconds: 950_000_000)
+                    continue
+                }
                 guard generation == id else { return }
                 let now = Date()
                 if data.hasDriveState {
@@ -81,19 +89,23 @@ final class DashModel: ObservableObject {
                     case .d?: sample.gear = "D"
                     default: sample.gear = nil
                     }
-                    sample.driveTime = d.hasTimestamp && d.timestamp.seconds > 0
-                        ? Date(timeIntervalSince1970: Double(d.timestamp.seconds) + Double(d.timestamp.nanos) / 1e9)
-                        : now
+                    // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
+                    // which would make fresh readings look stale.
+                    sample.driveTime = now
                 } else {
                     sample.speed = nil
                     sample.gear = nil
                     sample.driveTime = nil
                 }
-                if needsCharge {
+                // Battery is a separate request every ~15 s; a failure only blanks the battery card.
+                if lastCharge.map({ now.timeIntervalSince($0) >= 15 }) ?? true {
                     lastCharge = now
-                    sample.battery = data.hasChargeState && data.chargeState.optionalBatteryLevel != nil
-                        ? DashSample.percent(Int(data.chargeState.batteryLevel)) : nil
-                    sample.chargeTime = sample.battery == nil ? nil : now
+                    if let charge = try? await link.read(.charge), generation == id,
+                       charge.hasChargeState, charge.chargeState.optionalBatteryLevel != nil {
+                        sample.battery = DashSample.percent(Int(charge.chargeState.batteryLevel))
+                        sample.chargeTime = sample.battery == nil ? nil : Date()
+                    }
+                    guard generation == id else { return }
                 }
                 guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
                     throw DashError.invalidPacket
@@ -132,6 +144,14 @@ final class DashModel: ObservableObject {
         }
     }
 
+    static let responseMTUExceeded = 25
+    static let oversizedMessage = "車機回覆超過藍牙大小上限（代碼 25），重試中。Tesla 韌體已知問題，導航中更常見。"
+
+    private static func isOversizedReply(_ error: Error) -> Bool {
+        let cause = (error as? VehicleStageError)?.cause ?? error
+        return (cause as? TeslaError) == .protocolFault(responseMTUExceeded)
+    }
+
     private static func vehicleMessage(_ error: Error) -> String {
         if let staged = error as? VehicleStageError {
             if let ble = staged.cause as? TeslaError {
@@ -149,6 +169,7 @@ final class DashModel: ObservableObject {
         case .bluetoothPoweredOff: return "藍牙尚未開啟。"
         case .keyNotPaired: return "車輛尚未接受這支手機的唯讀金鑰。請查看中控。"
         case .maxBLEConnectionsExceeded: return "車輛藍牙連線已滿。先停止另一支手機的儀表板。"
+        case .protocolFault(responseMTUExceeded): return oversizedMessage
         case .protocolFault(let code): return "車輛拒絕讀取（代碼 \(code)）。不會改用車主權限。"
         case .timeout, .scanTimedOut: return "連線或讀取逾時。確認 VIN、車輛清醒及配對後再試。"
         default: return "藍牙未能回傳可用車況。請停車後重新連線。"

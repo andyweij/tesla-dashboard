@@ -36,9 +36,10 @@ public struct BLEFramer {
         while buffer.count >= 2 {
             let messageLength = (Int(buffer[buffer.startIndex]) << 8)
             + Int(buffer[buffer.index(after: buffer.startIndex)])
+            // Like Tesla's Go SDK: drop an oversized frame and keep the link alive.
             guard messageLength <= Self.maximumMessageSize else {
                 buffer.removeAll(keepingCapacity: true)
-                throw TeslaError.invalidFrame
+                break
             }
             guard buffer.count >= messageLength + 2 else {
                 break

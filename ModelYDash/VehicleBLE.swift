@@ -18,7 +18,8 @@ enum VehicleStage: String, Sendable {
     case bluetooth = "藍牙連線"
     case write = "送出配對請求"
     case authenticate = "車機驗證唯讀金鑰"
-    case read = "讀取車況"
+    case read = "讀取車速檔位"
+    case readCharge = "讀取電量"
 }
 
 struct VehicleStageError: Error {
@@ -108,11 +109,11 @@ final class VehicleBLE {
         } catch { throw VehicleStageError(stage: .authenticate, cause: error) }
     }
 
-    func driveAndCharge(includeCharge: Bool) async throws -> CarServer_VehicleData {
+    func read(_ category: TeslaVehicle.DashboardCategory) async throws -> CarServer_VehicleData {
         guard let session else { throw DashError.invalidPacket }
         let response: CarServer_Response
-        do { response = try await session.readDashboard(includeCharge: includeCharge) }
-        catch { throw VehicleStageError(stage: .read, cause: error) }
+        do { response = try await session.readDashboard(category) }
+        catch { throw VehicleStageError(stage: category == .drive ? .read : .readCharge, cause: error) }
         guard case .vehicleData(let data)? = response.responseMsg else { throw DashError.invalidPacket }
         return data
     }

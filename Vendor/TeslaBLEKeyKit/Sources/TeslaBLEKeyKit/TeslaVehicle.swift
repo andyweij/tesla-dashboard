@@ -71,10 +71,16 @@ public final class TeslaVehicle {
         )
     }
 
-    public func readDashboard(includeCharge: Bool) async throws -> CarServer_Response {
+    public enum DashboardCategory: Sendable { case drive, charge }
+
+    // One category per request, as Tesla's Go SDK GetState does over BLE: a combined
+    // drive+charge reply can exceed the 1024-byte BLE frame limit.
+    public func readDashboard(_ category: DashboardCategory) async throws -> CarServer_Response {
         var read = CarServer_GetVehicleData()
-        read.getDriveState = CarServer_GetDriveState()
-        if includeCharge { read.getChargeState = CarServer_GetChargeState() }
+        switch category {
+        case .drive: read.getDriveState = CarServer_GetDriveState()
+        case .charge: read.getChargeState = CarServer_GetChargeState()
+        }
         var action = CarServer_VehicleAction()
         action.getVehicleData = read
         return try await sendVehicleAction(action)

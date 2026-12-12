@@ -71,10 +71,14 @@ final class TeslaDispatcher {
             defer { receiver.close() }
 
             do {
-                _ = try await receiver.messages().firstValue(timeout: connector.retryInterval)
-                try await session.waitUntilReady()
-                Log.info("Session established for domain \(domain)")
-                return
+                let reply = try await receiver.messages().firstValue(timeout: connector.retryInterval)
+                if session.isReady {
+                    Log.info("Session established for domain \(domain)")
+                    return
+                }
+                // A refusal (e.g. unknown key) carries no valid session info; waiting would hang forever.
+                if let refusal = protocolError(from: reply) { throw refusal }
+                throw TeslaError.timeout
             } catch {
                 if !shouldRetry(error) {
                     if session.isReady {
@@ -194,6 +198,16 @@ final class TeslaDispatcher {
 
         checkForSessionUpdate(message: message, handler: handler)
 
+        // A fault reply (e.g. RESPONSE_MTU_EXCEEDED, teslamotors/vehicle-command#472) does not pass
+        // response authentication. Hand it to the waiter so the caller sees the fault code instead of
+        // a silent timeout. It carries no vehicle data, so nothing unauthenticated is shown as data.
+        if message.signedMessageStatus.signedMessageFault.rawValue != 0 {
+            message.signatureData = Signatures_SignatureData()
+            message.payload = nil
+            handler.yield(message)
+            return
+        }
+
         do {
             if case .aesGcmResponseData? = message.signatureData.sigType {
                 let session = lock.dashWithLock { sessions[key.domain] }
@@ -241,6 +255,13 @@ final class TeslaDispatcher {
             return
         }
         guard case .sessionInfoTag(let sessionInfoTag)? = message.signatureData.sigType else {
+            return
+        }
+
+        // The vehicle answers an unknown key with session info whose status is KEY_NOT_ON_WHITELIST.
+        // Never treat that as an established session; startSession reports it as keyNotPaired.
+        if let info = try? Signatures_SessionInfo(serializedBytes: encodedInfo), info.status != .ok {
+            Log.info("Session info refused, status=\(info.status)")
             return
         }
 
