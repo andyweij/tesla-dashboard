@@ -1,0 +1,270 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C0FFEE1A2B3C4D5E6F708193 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C0FFEE1A2B3C4D5E6F708192 /* Assets.xcassets */; };
+		599F4B20391726D8671C2036 /* MonitorPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17E9F5670ABAB9339C9BBABF /* MonitorPairing.swift */; };
+		68839ADD23A0E77687068F13 /* DashReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C51B2F5E9D75D2FA6BCF96B /* DashReading.swift */; };
+		76B5A357391276B282A516F5 /* TeslaBLEKeyKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8CE3E71EF8635D2BF27913BB /* TeslaBLEKeyKit */; };
+		9E43D46A1AF93719588DC2AF /* DashModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E63AA10FA4B84C886096276 /* DashModel.swift */; };
+		A81E21AEAA3D8DFA3A4E37B7 /* ModelYDashApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F5B0EA9B7B33D6871F8D68 /* ModelYDashApp.swift */; };
+		E229D0929DC980ECFFE3FC87 /* VehicleBLE.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3874D45F50D79B68E1DFAB71 /* VehicleBLE.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C0FFEE1A2B3C4D5E6F708192 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		17E9F5670ABAB9339C9BBABF /* MonitorPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorPairing.swift; sourceTree = "<group>"; };
+		2C51B2F5E9D75D2FA6BCF96B /* DashReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashReading.swift; sourceTree = "<group>"; };
+		3874D45F50D79B68E1DFAB71 /* VehicleBLE.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleBLE.swift; sourceTree = "<group>"; };
+		4E63AA10FA4B84C886096276 /* DashModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashModel.swift; sourceTree = "<group>"; };
+		A172CEDCAE47474B615C54D5 /* ModelYDash.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = ModelYDash.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E7F5B0EA9B7B33D6871F8D68 /* ModelYDashApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelYDashApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		E2AA269EB967A8853A258BFA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				76B5A357391276B282A516F5 /* TeslaBLEKeyKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0A3E27B8CA818264D75C8D81 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A172CEDCAE47474B615C54D5 /* ModelYDash.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		3D7DB37D08F9140FD09F12B9 /* ModelYDash */ = {
+			isa = PBXGroup;
+			children = (
+				C0FFEE1A2B3C4D5E6F708192 /* Assets.xcassets */,
+				4E63AA10FA4B84C886096276 /* DashModel.swift */,
+				2C51B2F5E9D75D2FA6BCF96B /* DashReading.swift */,
+				E7F5B0EA9B7B33D6871F8D68 /* ModelYDashApp.swift */,
+				17E9F5670ABAB9339C9BBABF /* MonitorPairing.swift */,
+				3874D45F50D79B68E1DFAB71 /* VehicleBLE.swift */,
+			);
+			path = ModelYDash;
+			sourceTree = "<group>";
+		};
+		4813494D137E1631BBA301D5 = {
+			isa = PBXGroup;
+			children = (
+				3D7DB37D08F9140FD09F12B9 /* ModelYDash */,
+				0A3E27B8CA818264D75C8D81 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		34A04005BCAF206EEC990BD9 /* ModelYDash */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1C421DAD96DFF096646A753 /* Build configuration list for PBXNativeTarget "ModelYDash" */;
+			buildPhases = (
+				878A52FC5FF6A57D50B7B870 /* Sources */,
+				E2AA269EB967A8853A258BFA /* Frameworks */,
+				41D311A605520FC7B8B9A980 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ModelYDash;
+			packageProductDependencies = (
+				8CE3E71EF8635D2BF27913BB /* TeslaBLEKeyKit */,
+			);
+			productName = ModelYDash;
+			productReference = A172CEDCAE47474B615C54D5 /* ModelYDash.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		244210E48437B6556980A702 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = A964DD4136F390AFDF0E5FBA /* Build configuration list for PBXProject "ModelYDash" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hant";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hant",
+				en,
+				Base,
+			);
+			mainGroup = 4813494D137E1631BBA301D5;
+			packageReferences = (
+				E0CE1A7F3F76D7BFDA0FFDAE /* XCLocalSwiftPackageReference "Vendor/TeslaBLEKeyKit" */,
+			);
+			productRefGroup = 0A3E27B8CA818264D75C8D81 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				34A04005BCAF206EEC990BD9 /* ModelYDash */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		41D311A605520FC7B8B9A980 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0FFEE1A2B3C4D5E6F708193 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		878A52FC5FF6A57D50B7B870 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9E43D46A1AF93719588DC2AF /* DashModel.swift in Sources */,
+				68839ADD23A0E77687068F13 /* DashReading.swift in Sources */,
+				A81E21AEAA3D8DFA3A4E37B7 /* ModelYDashApp.swift in Sources */,
+				599F4B20391726D8671C2036 /* MonitorPairing.swift in Sources */,
+				E229D0929DC980ECFFE3FC87 /* VehicleBLE.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0B0C687DF8B6B8DC790B519C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		6C7EFF6369083C8E1F2B1994 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_TEAM = 7L9KWYAL83;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Model Y 儀表";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "用於讀取你授權的 Model Y 即時車況。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.1.3;
+				"ONLY_ACTIVE_ARCH[sdk=iphonesimulator*]" = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.modelydash.monitor;
+				PRODUCT_NAME = ModelYDash;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		73EBF6644258C120893E685D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				"ONLY_ACTIVE_ARCH[sdk=iphonesimulator*]" = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		DD75E2CB1C510A828AC72D96 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_TEAM = 7L9KWYAL83;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Model Y 儀表";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "用於讀取你授權的 Model Y 即時車況。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.modelydash.monitor;
+				PRODUCT_NAME = ModelYDash;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A1C421DAD96DFF096646A753 /* Build configuration list for PBXNativeTarget "ModelYDash" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6C7EFF6369083C8E1F2B1994 /* Debug */,
+				DD75E2CB1C510A828AC72D96 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A964DD4136F390AFDF0E5FBA /* Build configuration list for PBXProject "ModelYDash" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				73EBF6644258C120893E685D /* Debug */,
+				0B0C687DF8B6B8DC790B519C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		E0CE1A7F3F76D7BFDA0FFDAE /* XCLocalSwiftPackageReference "Vendor/TeslaBLEKeyKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/TeslaBLEKeyKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		8CE3E71EF8635D2BF27913BB /* TeslaBLEKeyKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E0CE1A7F3F76D7BFDA0FFDAE /* XCLocalSwiftPackageReference "Vendor/TeslaBLEKeyKit" */;
+			productName = TeslaBLEKeyKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 244210E48437B6556980A702 /* Project object */;
+}

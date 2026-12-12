@@ -1,0 +1,181 @@
+import Foundation
+import Combine
+import TeslaBLEKeyKit
+
+@MainActor
+final class DashModel: ObservableObject {
+    enum State: Equatable { case idle, pairing, confirmKey, connecting, live, demo, failed }
+    @Published var state: State = .idle
+    @Published var sample = DashSample()
+    @Published var message = "請停車後設定。"
+    private var job: Task<Void, Never>?
+    private var link: VehicleBLE?
+    private var generation = UUID()
+
+    var busy: Bool { [.pairing, .connecting, .live, .demo].contains(state) }
+
+    static func validatedVIN(_ value: String) throws -> String {
+        let raw = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let alphabet = Set("0123456789ABCDEFGHJKLMNPRSTUVWXYZ")
+        guard raw.count == 17, raw.allSatisfy(alphabet.contains) else { throw DashError.invalidVIN }
+        return raw
+    }
+
+    func stop(_ reason: String = "已中斷；不顯示舊讀數。") {
+        generation = UUID()
+        job?.cancel()
+        job = nil
+        link?.close()
+        link = nil
+        sample = DashSample()
+        state = .idle
+        message = reason
+    }
+
+    func pair(_ value: String) {
+        run(.pairing, value: value, initial: "正在送出唯讀配對請求…") { [weak self] vin, link, id in
+            let key = try VehicleKey.forPairing(vin)
+            let result = try await link.requestMonitorPairing(key: key) { [weak self] in
+                guard let self, generation == id else { return }
+                message = "請求已送出。請在中控感應原廠卡片並依提示確認，App 最多等 40 秒。"
+            }
+            guard let self, generation == id else { return }
+            endLink()
+            switch result {
+            case .reportedSuccess:
+                state = .confirmKey
+                message = "車機回報接受。請按「連線讀車況」驗證。"
+            case .reportedFailure(let operation, let detail):
+                state = .failed
+                message = "車機回報未接受配對（代碼 \(operation)/\(detail)）。不改用其他權限。"
+            case .alreadyPaired:
+                state = .confirmKey
+                message = "車上已有這支手機的唯讀金鑰（代碼 13）。請按「連線讀車況」驗證。"
+            case .noFinalReply:
+                state = .confirmKey
+                message = "沒收到車機最終回覆，不代表拒絕。若中控已確認，可按「連線讀車況」驗證。"
+            }
+        }
+    }
+
+    func connect(_ value: String) {
+        run(.connecting, value: value, initial: "正在驗證唯讀金鑰…") { [weak self] vin, link, id in
+            guard let key = try VehicleKey.load(vin) else { throw DashError.missingKey }
+            try await link.connect(key: key)
+            guard let self, generation == id else { return }
+            var lastCharge: Date?
+            while !Task.isCancelled && generation == id {
+                let needsCharge = lastCharge.map { Date().timeIntervalSince($0) >= 15 } ?? true
+                let data = try await link.driveAndCharge(includeCharge: needsCharge)
+                guard generation == id else { return }
+                let now = Date()
+                if data.hasDriveState {
+                    let d = data.driveState
+                    let mph = d.optionalSpeedFloat != nil ? Double(d.speedFloat)
+                            : d.optionalSpeed != nil ? Double(d.speed) : nil
+                    sample.speed = DashSample.kmh(mph)
+                    switch d.shiftState.type {
+                    case .p?: sample.gear = "P"
+                    case .r?: sample.gear = "R"
+                    case .n?: sample.gear = "N"
+                    case .d?: sample.gear = "D"
+                    default: sample.gear = nil
+                    }
+                    sample.driveTime = d.hasTimestamp && d.timestamp.seconds > 0
+                        ? Date(timeIntervalSince1970: Double(d.timestamp.seconds) + Double(d.timestamp.nanos) / 1e9)
+                        : now
+                } else {
+                    sample.speed = nil
+                    sample.gear = nil
+                    sample.driveTime = nil
+                }
+                if needsCharge {
+                    lastCharge = now
+                    sample.battery = data.hasChargeState && data.chargeState.optionalBatteryLevel != nil
+                        ? DashSample.percent(Int(data.chargeState.batteryLevel)) : nil
+                    sample.chargeTime = sample.battery == nil ? nil : now
+                }
+                guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
+                    throw DashError.invalidPacket
+                }
+                state = .live
+                message = "車輛資料 · 藍牙直連"
+                try await Task.sleep(nanoseconds: 950_000_000)
+            }
+        }
+    }
+
+    private func run(_ newState: State, value: String, initial: String,
+                     operation: @escaping @MainActor (String, VehicleBLE, UUID) async throws -> Void) {
+        stop()
+        let id = generation
+        do {
+            let vin = try Self.validatedVIN(value)
+            let fresh = try VehicleBLE(vin: vin)
+            link = fresh
+            state = newState
+            message = initial
+            job = Task { [weak self] in
+                do {
+                    try await operation(vin, fresh, id)
+                } catch {
+                    guard let self, generation == id else { return }
+                    endLink()
+                    sample = DashSample()
+                    state = .failed
+                    message = Self.vehicleMessage(error)
+                }
+            }
+        } catch {
+            state = .failed
+            message = (error as? DashError)?.errorDescription ?? "無法開始藍牙操作。"
+        }
+    }
+
+    private static func vehicleMessage(_ error: Error) -> String {
+        if let staged = error as? VehicleStageError {
+            if let ble = staged.cause as? TeslaError {
+                switch ble {
+                case .timeout, .scanTimedOut: return "\(staged.stage.rawValue)逾時。"
+                default: break
+                }
+            }
+            return "\(staged.stage.rawValue)：\(vehicleMessage(staged.cause))"
+        }
+        if let local = error as? DashError { return local.errorDescription ?? "無法讀取車況。" }
+        guard let ble = error as? TeslaError else { return "藍牙讀取失敗。請停車後重新連線。" }
+        switch ble {
+        case .bluetoothUnauthorized: return "此 App 沒有藍牙權限，請到 iPhone 設定開啟。"
+        case .bluetoothPoweredOff: return "藍牙尚未開啟。"
+        case .keyNotPaired: return "車輛尚未接受這支手機的唯讀金鑰。請查看中控。"
+        case .maxBLEConnectionsExceeded: return "車輛藍牙連線已滿。先停止另一支手機的儀表板。"
+        case .protocolFault(let code): return "車輛拒絕讀取（代碼 \(code)）。不會改用車主權限。"
+        case .timeout, .scanTimedOut: return "連線或讀取逾時。確認 VIN、車輛清醒及配對後再試。"
+        default: return "藍牙未能回傳可用車況。請停車後重新連線。"
+        }
+    }
+
+    private func endLink() {
+        link?.close()
+        link = nil
+        job = nil
+    }
+
+    func demo() {
+        stop()
+        state = .demo
+        message = "示範資料 · 未連車"
+        let id = generation
+        job = Task { [weak self] in
+            var index = 0
+            while let self, !Task.isCancelled, generation == id {
+                let now = Date()
+                let speeds = [0, 0, 18, 32, 49, 55, 40, 22, 0]
+                sample = DashSample(speed: speeds[index], gear: index == 0 ? "P" : "D",
+                                    battery: 72, driveTime: now, chargeTime: now)
+                index = (index + 1) % speeds.count
+                do { try await Task.sleep(nanoseconds: 950_000_000) } catch { break }
+            }
+        }
+    }
+}
