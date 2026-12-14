@@ -124,7 +124,7 @@ struct SetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmPair = false
 
-    // e.g. "0.1.4 (6)", from MARKETING_VERSION and CURRENT_PROJECT_VERSION.
+    // e.g. "0.1.5 (7)", from MARKETING_VERSION and CURRENT_PROJECT_VERSION.
     static let versionText: String = {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
