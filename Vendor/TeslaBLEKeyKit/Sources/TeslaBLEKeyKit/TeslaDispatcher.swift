@@ -219,6 +219,15 @@ final class TeslaDispatcher {
                     Log.fault("Replayed response detected, counter=\(counter), domain \(key.domain)")
                     throw TeslaError.replayedResponse
                 }
+                // Inflate only what AES-GCM has just verified (the flags are authenticated metadata).
+                if key.domain == .infotainment, message.flags & ZlibReply.compressedFlag != 0 {
+                    guard let inflated = ZlibReply.inflate(message.protobufMessageAsBytes) else {
+                        throw TeslaError.malformedResponse("compressed reply could not be inflated")
+                    }
+                    message.protobufMessageAsBytes = inflated
+                }
+            } else if message.flags & ZlibReply.compressedFlag != 0 {
+                throw TeslaError.malformedResponse("unauthenticated compressed reply")
             }
             handler.yield(message)
         } catch {

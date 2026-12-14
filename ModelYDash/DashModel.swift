@@ -65,34 +65,36 @@ final class DashModel: ObservableObject {
             guard let self, generation == id else { return }
             var lastCharge: Date?
             while !Task.isCancelled && generation == id {
-                let data: CarServer_VehicleData
-                do { data = try await link.read(.drive) }
-                catch where Self.isOversizedReply(error) {
-                    // Known firmware issue: the drive reply can exceed the vehicle's BLE reply cap.
-                    // Keep trying; stale speed still clears itself after 3 s.
-                    guard generation == id else { return }
-                    message = Self.oversizedMessage
-                    try await Task.sleep(nanoseconds: 950_000_000)
-                    continue
-                }
-                guard generation == id else { return }
                 let now = Date()
-                if data.hasDriveState {
-                    let d = data.driveState
-                    let mph = d.optionalSpeedFloat != nil ? Double(d.speedFloat)
-                            : d.optionalSpeed != nil ? Double(d.speed) : nil
-                    sample.speed = DashSample.kmh(mph)
-                    switch d.shiftState.type {
-                    case .p?: sample.gear = "P"
-                    case .r?: sample.gear = "R"
-                    case .n?: sample.gear = "N"
-                    case .d?: sample.gear = "D"
-                    default: sample.gear = nil
+                var oversized = false
+                do {
+                    let data = try await link.read(.drive)
+                    guard generation == id else { return }
+                    if data.hasDriveState {
+                        let d = data.driveState
+                        let mph = d.optionalSpeedFloat != nil ? Double(d.speedFloat)
+                                : d.optionalSpeed != nil ? Double(d.speed) : nil
+                        sample.speed = DashSample.kmh(mph)
+                        switch d.shiftState.type {
+                        case .p?: sample.gear = "P"
+                        case .r?: sample.gear = "R"
+                        case .n?: sample.gear = "N"
+                        case .d?: sample.gear = "D"
+                        default: sample.gear = nil
+                        }
+                        // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
+                        // which would make fresh readings look stale.
+                        sample.driveTime = Date()
+                    } else {
+                        sample.speed = nil
+                        sample.gear = nil
+                        sample.driveTime = nil
                     }
-                    // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
-                    // which would make fresh readings look stale.
-                    sample.driveTime = now
-                } else {
+                } catch where Self.isOversizedReply(error) {
+                    // The car still refused the drive reply as too large (even with compression offered).
+                    // Blank speed/gear, but keep reading the battery and keep retrying.
+                    guard generation == id else { return }
+                    oversized = true
                     sample.speed = nil
                     sample.gear = nil
                     sample.driveTime = nil
@@ -107,11 +109,16 @@ final class DashModel: ObservableObject {
                     }
                     guard generation == id else { return }
                 }
-                guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
-                    throw DashError.invalidPacket
+                if oversized {
+                    if sample.battery != nil { state = .live }
+                    message = Self.oversizedMessage
+                } else {
+                    guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
+                        throw DashError.invalidPacket
+                    }
+                    state = .live
+                    message = "車輛資料 · 藍牙直連"
                 }
-                state = .live
-                message = "車輛資料 · 藍牙直連"
                 try await Task.sleep(nanoseconds: 950_000_000)
             }
         }
@@ -145,7 +152,7 @@ final class DashModel: ObservableObject {
     }
 
     static let responseMTUExceeded = 25
-    static let oversizedMessage = "車機回覆超過藍牙大小上限（代碼 25），重試中。Tesla 韌體已知問題，導航中更常見。"
+    static let oversizedMessage = "車速檔位回覆超過車機藍牙大小上限（代碼 25），已要求壓縮仍未通過，重試中。"
 
     private static func isOversizedReply(_ error: Error) -> Bool {
         let cause = (error as? VehicleStageError)?.cause ?? error

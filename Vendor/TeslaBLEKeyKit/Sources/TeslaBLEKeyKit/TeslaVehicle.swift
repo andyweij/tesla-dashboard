@@ -83,19 +83,24 @@ public final class TeslaVehicle {
         }
         var action = CarServer_VehicleAction()
         action.getVehicleData = read
-        return try await sendVehicleAction(action)
+        // Offer a zlib-compressed reply: an uncompressed drive or charge reply can exceed the car's
+        // BLE response cap and come back as fault 25 (RESPONSE_MTU_EXCEEDED). See ZlibReply.
+        return try await sendVehicleAction(action, extraFlags: ZlibReply.requestFlags)
     }
 
-    private func sendVehicleAction(_ action: CarServer_VehicleAction) async throws -> CarServer_Response {
+    private func sendVehicleAction(_ action: CarServer_VehicleAction,
+                                   extraFlags: UInt32 = 0) async throws -> CarServer_Response {
         var carAction = CarServer_Action()
         carAction.vehicleAction = action
         let bytes = try carAction.serializedData()
-        return try await getInfotainmentResult(payload: bytes, auth: connector.preferredAuthMethod.internalAuthMethod)
+        return try await getInfotainmentResult(payload: bytes, auth: connector.preferredAuthMethod.internalAuthMethod,
+                                               extraFlags: extraFlags)
     }
 
     private func getInfotainmentResult(
         payload: Data,
-        auth: AuthMethod
+        auth: AuthMethod,
+        extraFlags: UInt32
     ) async throws -> CarServer_Response {
         let deadline = ProcessInfo.processInfo.systemUptime + configuration.commandTimeout
         while ProcessInfo.processInfo.systemUptime < deadline {
@@ -104,7 +109,8 @@ public final class TeslaVehicle {
                 let receiver = try await getReceiver(
                     domain: .infotainment,
                     payload: payload,
-                    auth: auth
+                    auth: auth,
+                    extraFlags: extraFlags
                 )
                 defer { receiver.close() }
                 return try await readInfotainmentResponse(receiver: receiver)
@@ -133,12 +139,13 @@ public final class TeslaVehicle {
     private func getReceiver(
         domain: TeslaDomain,
         payload: Data,
-        auth: AuthMethod
+        auth: AuthMethod,
+        extraFlags: UInt32
     ) async throws -> ResponseReceiver {
         var message = UniversalMessage_RoutableMessage()
         message.toDestination.domain = domain
         message.protobufMessageAsBytes = payload
-        message.flags = flags
+        message.flags = flags | extraFlags
         return try await dispatcher.send(
             message,
             auth: auth,
