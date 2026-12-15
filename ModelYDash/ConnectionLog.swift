@@ -59,25 +59,44 @@ struct ConnectionEvent: Codable, Equatable, Identifiable {
     }
 }
 
-/// Keeps the newest events on this phone only (never uploaded).
+/// Keeps the newest events on this phone only (never uploaded). Events older than the chosen
+/// number of days are deleted automatically when the log is opened or a new event is added.
 @MainActor
 final class ConnectionLog: ObservableObject {
     static let limit = 200
+    static let keepChoices = [1, 7, 30]
+    static let defaultKeepDays = 7
     @Published private(set) var events: [ConnectionEvent] = []
+    @Published var keepDays: Int {
+        didSet {
+            defaults.set(keepDays, forKey: key + ".keepDays")
+            prune()
+        }
+    }
     private let defaults: UserDefaults
     private let key: String
 
     init(defaults: UserDefaults = .standard, key: String = "connectionLog") {
         self.defaults = defaults
         self.key = key
+        let stored = defaults.integer(forKey: key + ".keepDays")
+        keepDays = Self.keepChoices.contains(stored) ? stored : Self.defaultKeepDays
         if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode([ConnectionEvent].self, from: data) {
-            events = Array(saved.suffix(Self.limit))
+            events = saved
         }
+        prune()
     }
 
     func add(_ event: ConnectionEvent) {
         events.append(event)
+        prune(at: event.time)
+    }
+
+    /// Drops events older than `keepDays` and beyond `limit`, then saves.
+    func prune(at now: Date = Date()) {
+        let cutoff = now.addingTimeInterval(-Double(keepDays) * 86_400)
+        events.removeAll { $0.time < cutoff }
         if events.count > Self.limit { events.removeFirst(events.count - Self.limit) }
         save()
     }

@@ -28,6 +28,18 @@ struct LogTests {
         // Saved on the phone and read back on the next launch.
         let reloaded = ConnectionLog(defaults: defaults, key: "log")
         precondition(reloaded.events == log.events)
+        // Old events are deleted after the chosen number of days.
+        precondition(reloaded.keepDays == ConnectionLog.defaultKeepDays)
+        reloaded.clear()
+        let now = Date()
+        reloaded.add(ConnectionEvent(time: now.addingTimeInterval(-3 * 86_400), kind: .missed, detail: "old"))
+        reloaded.add(ConnectionEvent(time: now, kind: .missed, detail: "new"))
+        precondition(reloaded.events.map(\.detail) == ["old", "new"])
+        reloaded.keepDays = 1
+        precondition(reloaded.events.map(\.detail) == ["new"])
+        precondition(ConnectionLog(defaults: defaults, key: "log").keepDays == 1)
+        reloaded.prune(at: now.addingTimeInterval(2 * 86_400))
+        precondition(reloaded.events.isEmpty)
         reloaded.clear()
         precondition(ConnectionLog(defaults: defaults, key: "log").events.isEmpty)
         print("PASS: connection log text, limit and storage")

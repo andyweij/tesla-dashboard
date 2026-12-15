@@ -708,9 +708,18 @@ private struct ConnectionLogEntry: View {
     @State private var showing = false
 
     var body: some View {
-        Button("查看連線紀錄（\(log.events.count) 筆）") { showing = true }
+        Button("查看連線紀錄（\(log.events.count) 筆）") { log.prune(); showing = true }
             .buttonStyle(PillButtonStyle(prominent: false))
-        Text("自動記下每次漏掉回覆、中斷重連與停止的時間、當時時速檔位和原因，最多保留 \(ConnectionLog.limit) 筆，只存在這支手機。")
+        HStack {
+            Text("自動刪除").font(Theme.body).foregroundColor(Theme.text)
+            Spacer()
+            Picker("自動刪除", selection: $log.keepDays) {
+                ForEach(ConnectionLog.keepChoices, id: \.self) { Text("\($0) 天前").tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 220)
+        }
+        Text("自動記下每次漏掉回覆、中斷重連與停止的時間、當時時速檔位和原因。超過所選天數的紀錄會自動刪除，最多保留 \(ConnectionLog.limit) 筆；也可在紀錄頁按「清除」全部刪除。只存在這支手機。")
             .font(.footnote).foregroundColor(Theme.secondary)
             .sheet(isPresented: $showing) { ConnectionLogView(log: log) }
     }
