@@ -606,16 +606,17 @@ struct SettingsScreen: View {
         if editingVIN || vin.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    SecureField("17 碼 VIN（只存在這支手機）", text: vin.isEmpty && !editingVIN ? $vin : $draftVIN)
+                    SecureField("17 碼 VIN（只存在這支手機）", text: $draftVIN)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled(true)
                         .foregroundColor(Theme.text)
-                    if editingVIN {
-                        Button("取消") { editingVIN = false; vinError = nil }
+                    // Nothing is saved while typing; only "完成" stores a valid VIN.
+                    if !vin.isEmpty {
+                        Button("取消") { editingVIN = false; vinError = nil; draftVIN = "" }
                             .font(.subheadline).foregroundColor(Theme.secondary)
-                        Button("完成") { saveVIN() }
-                            .font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
                     }
+                    Button("完成") { saveVIN() }
+                        .font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 50)
@@ -658,6 +659,7 @@ struct SettingsScreen: View {
             vin = try DashModel.validatedVIN(draftVIN)
             vinError = nil
             editingVIN = false
+            draftVIN = ""
         } catch {
             vinError = "VIN 必須是 17 碼英數字（不含 I、O、Q）。未儲存，原本的 VIN 保持不變。"
         }
