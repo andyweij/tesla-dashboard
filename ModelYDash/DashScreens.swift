@@ -714,7 +714,7 @@ private struct ConnectionLogEntry: View {
             Text("自動刪除").font(Theme.body).foregroundColor(Theme.text)
             Spacer()
             Picker("自動刪除", selection: $log.keepDays) {
-                ForEach(ConnectionLog.keepChoices, id: \.self) { Text("\($0) 天前").tag($0) }
+                ForEach(ConnectionLog.keepChoices, id: \.self) { Text("\($0) 天").tag($0) }
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 220)
