@@ -55,6 +55,11 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
         try? session.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.bestVoice
+        if #available(iOS 17.0, *) {
+            // Use the voice, rate and pitch chosen in Settings › Accessibility › Spoken Content,
+            // so alerts sound the same as the preview there.
+            utterance.prefersAssistiveTechnologySettings = true
+        }
         synthesizer.speak(utterance)
     }
 
@@ -75,7 +80,12 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
         case 2: quality = "增強"
         default: quality = "標準"
         }
-        var text = "目前語音：\(voice.name)（\(quality)），iOS 內建、離線合成。"
+        var text: String
+        if #available(iOS 17.0, *) {
+            text = "使用 iPhone「朗讀內容」設定的中文（台灣）聲音、語速與音調（iOS 內建、離線合成）。未設定時用：\(voice.name)（\(quality)）。"
+        } else {
+            text = "目前語音：\(voice.name)（\(quality)），iOS 內建、離線合成。"
+        }
         if voice.quality.rawValue < 2 {
             text += "可到 iPhone 設定 › 輔助使用 › 朗讀內容 › 聲音 › 中文（台灣）免費下載增強版，聽起來更自然。"
         }
