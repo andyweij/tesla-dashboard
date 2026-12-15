@@ -50,6 +50,7 @@ jobs:
             xcrun simctl ui "$UDID" appearance "$mode"
             shot "$mode-dash" dash auto
             shot "$mode-car" car auto
+            shot "$mode-trips" trips auto
             shot "$mode-settings" settings auto
           done
           shot dark-dash-landscape dash landscape

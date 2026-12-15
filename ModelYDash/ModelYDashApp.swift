@@ -172,8 +172,10 @@ struct DashboardView: View {
                         DashboardScreen(s: shown, wide: wide, size: size,
                                         camera: model.state == .demo ? CameraMonitor.demoAlert : cameras.alert,
                                         gpsSpeed: cameras.gpsSpeed)
-                    } else {
+                    } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
+                    } else {
+                        TripsScreen(store: model.state == .demo ? model.demoTrips : model.trips, wide: wide)
                     }
                 }
             }

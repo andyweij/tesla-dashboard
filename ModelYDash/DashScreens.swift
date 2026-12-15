@@ -2,12 +2,13 @@ import SwiftUI
 import UIKit
 
 enum DashTab: String, CaseIterable {
-    case dash, car, settings
+    case dash, car, trips, settings
 
     var title: String {
         switch self {
         case .dash: return "儀表"
         case .car: return "車況"
+        case .trips: return "行程"
         case .settings: return "設定"
         }
     }
@@ -16,6 +17,7 @@ enum DashTab: String, CaseIterable {
         switch self {
         case .dash: return "gauge"
         case .car: return "car"
+        case .trips: return "point.topleft.down.curvedto.point.bottomright.up"
         case .settings: return "slider.horizontal.3"
         }
     }
@@ -438,7 +440,7 @@ struct VehicleScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             Caption("總里程")
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(s.odometerKm.map(Self.grouped) ?? "—")
+                Text(s.odometerKm.map { Self.grouped(Int($0.rounded())) } ?? "—")
                     .font(Theme.display(44)).foregroundColor(Theme.text)
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Text("km").font(Theme.display(20)).foregroundColor(Theme.secondary)
@@ -446,7 +448,7 @@ struct VehicleScreen: View {
         }
         .card()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(s.odometerKm.map { "總里程 \($0) 公里" } ?? "沒有總里程")
+        .accessibilityLabel(s.odometerKm.map { "總里程 \(Int($0.rounded())) 公里" } ?? "沒有總里程")
     }
 
     /// 12345 → "12,345".

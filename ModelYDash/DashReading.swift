@@ -18,7 +18,7 @@ struct DashSample {
     var tires: TirePressure?
     var tireTime: Date?
     // Same drive reply as speed/gear; nil when the car leaves it empty.
-    var odometerKm: Int?
+    var odometerKm: Double?
 
     struct TirePressure: Equatable {
         var frontLeft: Double?, frontRight: Double?, rearLeft: Double?, rearRight: Double?
@@ -41,9 +41,9 @@ struct DashSample {
     }
 
     /// Odometer from hundredths of a mile; 0 or out of range means the car did not fill it.
-    static func odometerKm(_ hundredthsOfMile: Int?) -> Int? {
+    static func odometerKm(_ hundredthsOfMile: Int?) -> Double? {
         guard let hundredthsOfMile, (1...200_000_000).contains(hundredthsOfMile) else { return nil }
-        return Int((Double(hundredthsOfMile) / 100 * 1.609344).rounded())
+        return Double(hundredthsOfMile) / 100 * 1.609344
     }
 
     static func percent(_ value: Int?) -> Int? {

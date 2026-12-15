@@ -5,6 +5,8 @@ output="$(mktemp -d)"
 trap 'rm -rf "$output"' EXIT
 swiftc ModelYDash/DashReading.swift Checks/ReadingTests.swift -o "$output/reading-tests"
 swiftc ModelYDash/ConnectionLog.swift Checks/LogTests.swift -o "$output/log-tests"
+swiftc ModelYDash/Trips.swift ModelYDash/TripStore.swift Checks/TripTests.swift -o "$output/trip-tests"
+"$output/trip-tests"
 "$output/log-tests"
 swiftc ModelYDash/SpeedCameras.swift Checks/CameraTests.swift -o "$output/camera-tests"
 "$output/camera-tests" ModelYDash/cameras.json

@@ -13,6 +13,9 @@ final class DashModel: ObservableObject {
     private var generation = UUID()
     /// Connection events, kept on this phone (Settings › 連線紀錄).
     let log = ConnectionLog()
+    /// Trips recorded from live readings, and sample trips shown in demo mode.
+    let trips = TripStore()
+    private(set) lazy var demoTrips = TripStore.demo()
     private var connectedSince: Date?
 
     var busy: Bool { [.pairing, .connecting, .live, .demo].contains(state) }
@@ -26,6 +29,7 @@ final class DashModel: ObservableObject {
 
     func stop(_ reason: String = "已中斷；不顯示舊讀數。") {
         if state == .live || state == .connecting { record(.stopped, reason) }
+        trips.flush()
         connectedSince = nil
         generation = UUID()
         job?.cancel()
@@ -160,6 +164,9 @@ final class DashModel: ObservableObject {
                     // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
                     // which would make fresh readings look stale.
                     sample.driveTime = Date()
+                    trips.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
+                                       powerKW: sample.powerKW, odometerKm: sample.odometerKm,
+                                       battery: sample.battery))
                 } else {
                     sample.speed = nil
                     sample.gear = nil
@@ -354,7 +361,7 @@ final class DashModel: ObservableObject {
                                     navMinutes: 14, navKm: 9.6, rangeKm: 341,
                                     outsideTemp: 21.5, climateTime: now,
                                     tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),
-                                    tireTime: now, odometerKm: 12_345)
+                                    tireTime: now, odometerKm: 12_345.6)
                 index = (index + 1) % speeds.count
                 do { try await Task.sleep(nanoseconds: 950_000_000) } catch { break }
             }

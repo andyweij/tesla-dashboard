@@ -1,0 +1,296 @@
+import SwiftUI
+
+// MARK: - Trips tab
+
+struct TripsScreen: View {
+    @ObservedObject var store: TripStore
+    let wide: Bool
+    @State private var selected: Trip?
+    @State private var confirmClear = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let current = store.current {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Caption("本次行程 · 記錄中")
+                            Spacer()
+                            Circle().fill(Theme.alert).frame(width: 8, height: 8)
+                        }
+                        TripStats(trip: current)
+                        TripCharts(trip: current, wide: wide)
+                    }
+                    .card()
+                } else {
+                    Text("連線讀車況並排入 D、R 或 N 檔後，會自動開始記錄行程；停在 P 檔 3 分鐘，或超過 10 分鐘沒有讀數，行程就結束。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
+                }
+
+                if !store.trips.isEmpty {
+                    Caption("過去行程").padding(.top, 8)
+                    ForEach(store.trips.reversed()) { trip in
+                        Button { selected = trip } label: { TripRow(trip: trip) }
+                            .buttonStyle(.plain)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("自動刪除").font(Theme.body).foregroundColor(Theme.text)
+                        Spacer()
+                        Picker("自動刪除", selection: $store.keepDays) {
+                            ForEach(TripStore.keepChoices, id: \.self) { Text("\($0) 天").tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 220)
+                    }
+                    if !store.trips.isEmpty {
+                        Button("清除全部行程") { confirmClear = true }
+                            .buttonStyle(PillButtonStyle(prominent: false))
+                    }
+                    Text("只在 App 連線讀車況時記錄，App 在背景時不記錄耗電。里程用車機總里程計算，耗電用即時功率 × 時間累加（整數 kW），電量只有整數 %，數字僅供參考。行程只存在這支手機。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                }
+                .padding(.top, 16)
+            }
+            .padding(.top, 18)
+        }
+        .sheet(item: $selected) { trip in
+            TripDetailView(trip: trip) { store.delete(trip); selected = nil }
+        }
+        .confirmationDialog("清除全部行程？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清除", role: .destructive) { store.clear() }
+            Button("取消", role: .cancel) {}
+        }
+    }
+}
+
+enum TripFormat {
+    static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_TW")
+        f.dateFormat = "M/d (EEE) HH:mm"
+        return f
+    }()
+
+    static func km(_ value: Double) -> String { String(format: value < 100 ? "%.1f" : "%.0f", value) }
+    static func kWh(_ value: Double) -> String { String(format: "%.1f", value) }
+
+    static func duration(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        let h = total / 3600, m = total % 3600 / 60
+        return h > 0 ? "\(h) 小時 \(m) 分" : "\(max(m, total > 0 ? 1 : 0)) 分"
+    }
+}
+
+private struct TripRow: View {
+    let trip: Trip
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(TripFormat.day.string(from: trip.start)).font(.subheadline.weight(.semibold))
+                    .foregroundColor(Theme.text)
+                Text("\(TripFormat.km(trip.distanceKm)) km · \(TripFormat.duration(trip.duration))")
+                    .font(.caption).foregroundColor(Theme.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("\(TripFormat.kWh(trip.netKWh)) kWh").font(.subheadline.weight(.semibold))
+                    .foregroundColor(Theme.text).monospacedDigit()
+                Text(trip.whPerKm.map { "\($0) Wh/km" } ?? "—").font(.caption)
+                    .foregroundColor(Theme.secondary).monospacedDigit()
+            }
+            Image(systemName: "chevron.right").font(.caption).foregroundColor(Theme.secondary)
+        }
+        .card()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Distance, time, energy, consumption and battery used.
+struct TripStats: View {
+    let trip: Trip
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .top) {
+                stat("里程", TripFormat.km(trip.distanceKm), "km")
+                stat("時間", TripFormat.duration(trip.duration), "")
+                stat("平均能耗", trip.whPerKm.map(String.init) ?? "—", "Wh/km")
+            }
+            HStack(alignment: .top) {
+                stat("耗電（淨）", TripFormat.kWh(trip.netKWh), "kWh")
+                stat("動能回收", TripFormat.kWh(trip.regenKWh), "kWh")
+                stat("電量", batteryText, "")
+            }
+        }
+    }
+
+    private var batteryText: String {
+        guard let s = trip.startBattery, let e = trip.endBattery else { return "—" }
+        return "\(s)→\(e)%"
+    }
+
+    private func stat(_ title: String, _ value: String, _ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption2).foregroundColor(Theme.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value).font(Theme.display(22)).foregroundColor(Theme.text)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if !unit.isEmpty { Text(unit).font(.caption2).foregroundColor(Theme.secondary) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Battery % over distance and power over time.
+struct TripCharts: View {
+    let trip: Trip
+    let wide: Bool
+
+    var body: some View {
+        let battery = trip.points.compactMap { p in p.battery.map { (p.km, Double($0)) } }
+        let power = trip.points.compactMap { p in p.power.map { (p.t / 60, $0) } }
+        let layout = wide ? AnyLayoutBox.horizontal : .vertical
+        layout.stack {
+            LineChart(title: "電量 %（橫軸：公里）", points: battery, color: Theme.accent,
+                      yFormat: "%.0f", xUnit: "km", includeZero: false)
+            LineChart(title: "功率 kW（橫軸：分鐘，負值為動能回收）", points: power, color: Theme.regen,
+                      yFormat: "%.0f", xUnit: "分", includeZero: true)
+        }
+    }
+}
+
+/// Small stand-in for AnyLayout, which needs iOS 16.
+enum AnyLayoutBox {
+    case horizontal, vertical
+
+    @ViewBuilder
+    func stack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        switch self {
+        case .horizontal: HStack(alignment: .top, spacing: 14) { content() }
+        case .vertical: VStack(spacing: 14) { content() }
+        }
+    }
+}
+
+/// Minimal line chart drawn with Path (Swift Charts needs iOS 16).
+struct LineChart: View {
+    let title: String
+    let points: [(Double, Double)]
+    let color: Color
+    let yFormat: String
+    let xUnit: String
+    let includeZero: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption2).foregroundColor(Theme.secondary)
+            if points.count < 2 {
+                Text("資料不足").font(.caption).foregroundColor(Theme.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 110)
+            } else {
+                chart.frame(height: 110)
+                HStack {
+                    Text("0").font(.caption2).foregroundColor(Theme.secondary)
+                    Spacer()
+                    Text(String(format: "%.0f \(xUnit)", points.last?.0 ?? 0))
+                        .font(.caption2).foregroundColor(Theme.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+
+    private var range: (min: Double, max: Double) {
+        var lo = points.map { $0.1 }.min() ?? 0
+        var hi = points.map { $0.1 }.max() ?? 1
+        if includeZero { lo = min(lo, 0); hi = max(hi, 0) }
+        if hi - lo < 1 { hi = lo + 1 }
+        return (lo, hi)
+    }
+
+    private var chart: some View {
+        let (lo, hi) = range
+        let xMax = max(points.last?.0 ?? 1, 0.001)
+        return GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let x = { (v: Double) in CGFloat(v / xMax) * w }
+            let y = { (v: Double) in h - CGFloat((v - lo) / (hi - lo)) * h }
+            ZStack(alignment: .topLeading) {
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: h)); p.addLine(to: CGPoint(x: w, y: h))
+                    if includeZero && lo < 0 {
+                        p.move(to: CGPoint(x: 0, y: y(0))); p.addLine(to: CGPoint(x: w, y: y(0)))
+                    }
+                }
+                .stroke(Theme.hairline, lineWidth: 1)
+                Path { p in
+                    for (i, point) in points.enumerated() {
+                        let pt = CGPoint(x: x(point.0), y: y(point.1))
+                        if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                    }
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                VStack(alignment: .leading) {
+                    Text(String(format: yFormat, hi))
+                    Spacer()
+                    Text(String(format: yFormat, lo))
+                }
+                .font(.caption2).foregroundColor(Theme.secondary)
+            }
+        }
+    }
+}
+
+struct TripDetailView: View {
+    let trip: Trip
+    let delete: () -> Void
+    @Environment(\.presentationMode) private var presentation
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("\(TripFormat.day.string(from: trip.start)) – \(Self.time.string(from: trip.end))")
+                            .font(.subheadline).foregroundColor(Theme.secondary)
+                        TripStats(trip: trip).card()
+                        TripCharts(trip: trip, wide: false).card()
+                        Button("刪除這趟行程") { confirmDelete = true }
+                            .buttonStyle(PillButtonStyle(prominent: false))
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("行程")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { presentation.wrappedValue.dismiss() }.foregroundColor(Theme.accent)
+                }
+            }
+            .confirmationDialog("刪除這趟行程？", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("刪除", role: .destructive) { delete() }
+                Button("取消", role: .cancel) {}
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private static let time: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+}

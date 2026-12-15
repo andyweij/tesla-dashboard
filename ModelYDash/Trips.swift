@@ -1,0 +1,159 @@
+import Foundation
+
+/// One chart point of a trip.
+struct TripPoint: Codable, Equatable {
+    /// Seconds since the trip started.
+    var t: Double
+    /// Kilometres since the trip started.
+    var km: Double
+    var battery: Int?
+    /// Average power (kW) since the previous point; negative while regenerating.
+    var power: Double?
+}
+
+struct Trip: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var start: Date
+    var end: Date
+    var distanceKm: Double = 0
+    /// Energy drawn from the battery while driving (positive power), kWh.
+    var usedKWh: Double = 0
+    /// Energy put back by regenerative braking, kWh (positive number).
+    var regenKWh: Double = 0
+    var startBattery: Int?
+    var endBattery: Int?
+    var points: [TripPoint] = []
+
+    var netKWh: Double { usedKWh - regenKWh }
+    var duration: TimeInterval { end.timeIntervalSince(start) }
+
+    /// Average consumption; nil for very short distances where it would be meaningless.
+    var whPerKm: Int? {
+        guard distanceKm >= 0.5 else { return nil }
+        return Int((netKWh * 1000 / distanceKm).rounded())
+    }
+
+    var batteryUsed: Int? {
+        guard let startBattery, let endBattery else { return nil }
+        return startBattery - endBattery
+    }
+}
+
+/// Turns the once-a-second drive readings into trips.
+///
+/// A trip starts at the first reading in D, R or N. It ends after 3 minutes in P, or when no
+/// reading arrives for 10 minutes (app closed, car left). Distance comes from the odometer when the
+/// car reports it (so it also covers short gaps while the app was in the background), otherwise
+/// from speed × time. Energy is power × time, only across gaps of 5 s or less, so time without
+/// readings is not guessed.
+struct TripRecorder: Codable, Equatable {
+    static let parkedEnd: TimeInterval = 180
+    static let gapEnd: TimeInterval = 600
+    static let maxStep: TimeInterval = 5
+    static let minDistanceKm = 0.2
+    static let maxPoints = 1500
+
+    struct Reading {
+        var time: Date
+        var gear: String?
+        var speed: Int?
+        var powerKW: Int?
+        var odometerKm: Double?
+        var battery: Int?
+    }
+
+    private(set) var trip: Trip?
+    private var lastTime: Date?
+    private var lastOdometer: Double?
+    private var parkedSince: Date?
+    private var pointInterval: TimeInterval = 5
+    private var lastPointTime: Date?
+    private var pendingKWh = 0.0
+    private var pendingSeconds = 0.0
+
+    init() {}
+
+    /// Adds one reading. Returns a trip when this reading ended one (too-short trips are dropped).
+    mutating func ingest(_ r: Reading) -> Trip? {
+        var finished = expire(at: r.time)
+        let moving = r.gear != nil && r.gear != "P"
+        guard var current = trip else {
+            guard moving else { return finished }
+            trip = Trip(start: r.time, end: r.time, startBattery: r.battery, endBattery: r.battery,
+                        points: [TripPoint(t: 0, km: 0, battery: r.battery, power: r.powerKW.map(Double.init))])
+            lastTime = r.time
+            lastOdometer = r.odometerKm
+            lastPointTime = r.time
+            parkedSince = nil
+            pointInterval = 5
+            pendingKWh = 0
+            pendingSeconds = 0
+            return finished
+        }
+        // Keep the points array uniquely owned so appending does not copy it every second.
+        trip = nil
+
+        let dt = r.time.timeIntervalSince(lastTime ?? r.time)
+        if let odometer = r.odometerKm, let previous = lastOdometer {
+            let delta = odometer - previous
+            if delta >= 0 && delta < 50 { current.distanceKm += delta }
+        } else if let speed = r.speed, dt > 0 && dt <= Self.maxStep {
+            current.distanceKm += Double(speed) * dt / 3600
+        }
+        if let power = r.powerKW, dt > 0 && dt <= Self.maxStep {
+            let kWh = Double(power) * dt / 3600
+            if kWh >= 0 { current.usedKWh += kWh } else { current.regenKWh -= kWh }
+            pendingKWh += kWh
+            pendingSeconds += dt
+        }
+        if r.odometerKm != nil { lastOdometer = r.odometerKm }
+        lastTime = r.time
+        current.end = r.time
+        if let battery = r.battery {
+            current.endBattery = battery
+            if current.startBattery == nil { current.startBattery = battery }
+        }
+
+        if r.time.timeIntervalSince(lastPointTime ?? current.start) >= pointInterval {
+            let power = pendingSeconds > 0 ? pendingKWh * 3600 / pendingSeconds : r.powerKW.map(Double.init)
+            current.points.append(TripPoint(t: r.time.timeIntervalSince(current.start), km: current.distanceKm,
+                                            battery: r.battery, power: power))
+            lastPointTime = r.time
+            pendingKWh = 0
+            pendingSeconds = 0
+            if current.points.count > Self.maxPoints {
+                // Long trip: keep every other point and record half as often from now on.
+                current.points = current.points.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+                pointInterval *= 2
+            }
+        }
+        trip = current
+
+        if r.gear == "P" {
+            let since = parkedSince ?? r.time
+            parkedSince = since
+            if r.time.timeIntervalSince(since) >= Self.parkedEnd { finished = finish() }
+        } else if moving {
+            parkedSince = nil
+        }
+        return finished
+    }
+
+    /// Ends a trip that has had no readings for `gapEnd` (e.g. on the next app launch).
+    mutating func expire(at now: Date) -> Trip? {
+        guard trip != nil, let lastTime, now.timeIntervalSince(lastTime) > Self.gapEnd else { return nil }
+        return finish()
+    }
+
+    private mutating func finish() -> Trip? {
+        guard var done = trip else { return nil }
+        // Time spent waiting in P before the trip ended is not part of the drive.
+        if let parkedSince, parkedSince < done.end { done.end = parkedSince }
+        trip = nil
+        lastTime = nil
+        lastOdometer = nil
+        parkedSince = nil
+        lastPointTime = nil
+        return done.distanceKm >= Self.minDistanceKm ? done : nil
+    }
+}

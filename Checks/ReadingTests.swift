@@ -27,7 +27,7 @@ struct ReadingTests {
         extra.odometerKm = 12_345
         precondition(extra.display(at: now).odometerKm == 12_345)
         precondition(extra.display(at: now.addingTimeInterval(3.01)).odometerKm == nil)
-        precondition(DashSample.odometerKm(767_085) == 12_345)
+        precondition(abs(DashSample.odometerKm(767_085)! - 12_345) < 0.01)
         precondition(DashSample.odometerKm(0) == nil && DashSample.odometerKm(-5) == nil)
         precondition(DashSample.odometerKm(nil) == nil && DashSample.odometerKm(300_000_000) == nil)
         precondition(DashSample.power(-30) == -30 && DashSample.power(5000) == nil)
