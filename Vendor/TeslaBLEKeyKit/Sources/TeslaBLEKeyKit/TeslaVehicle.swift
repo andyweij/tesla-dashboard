@@ -71,7 +71,7 @@ public final class TeslaVehicle {
         )
     }
 
-    public enum DashboardCategory: Sendable { case drive, charge }
+    public enum DashboardCategory: Sendable { case drive, charge, climate, tires }
 
     // One category per request, as Tesla's Go SDK GetState does over BLE: a combined
     // drive+charge reply can exceed the 1024-byte BLE frame limit.
@@ -80,6 +80,8 @@ public final class TeslaVehicle {
         switch category {
         case .drive: read.getDriveState = CarServer_GetDriveState()
         case .charge: read.getChargeState = CarServer_GetChargeState()
+        case .climate: read.getClimateState = CarServer_GetClimateState()
+        case .tires: read.getTirePressureState = CarServer_GetTirePressureState()
         }
         var action = CarServer_VehicleAction()
         action.getVehicleData = read

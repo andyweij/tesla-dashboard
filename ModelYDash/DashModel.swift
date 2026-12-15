@@ -63,7 +63,8 @@ final class DashModel: ObservableObject {
             guard let key = try VehicleKey.load(vin) else { throw DashError.missingKey }
             try await link.connect(key: key)
             guard let self, generation == id else { return }
-            var lastCharge: Date?
+            // Slower categories: at most one of these per loop, so speed keeps its ~1 s cadence.
+            var slow = SlowReads()
             while !Task.isCancelled && generation == id {
                 let now = Date()
                 var oversized = false
@@ -82,32 +83,41 @@ final class DashModel: ObservableObject {
                         case .d?: sample.gear = "D"
                         default: sample.gear = nil
                         }
+                        sample.powerKW = DashSample.power(d.optionalPower != nil ? Int(d.power) : nil)
+                        let minutes = d.optionalActiveRouteMinutesToArrival != nil
+                            ? Double(d.activeRouteMinutesToArrival) : nil
+                        sample.navMinutes = minutes.flatMap { $0.isFinite && (0...6000).contains($0) ? Int($0.rounded()) : nil }
+                        sample.navKm = DashSample.km(d.optionalActiveRouteMilesToArrival != nil
+                                                     ? Double(d.activeRouteMilesToArrival) : nil)
                         // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
                         // which would make fresh readings look stale.
                         sample.driveTime = Date()
                     } else {
                         sample.speed = nil
                         sample.gear = nil
+                        sample.powerKW = nil
+                        sample.navMinutes = nil
+                        sample.navKm = nil
                         sample.driveTime = nil
                     }
                 } catch where Self.isOversizedReply(error) {
                     // The car still refused the drive reply as too large (even with compression offered).
-                    // Blank speed/gear, but keep reading the battery and keep retrying.
+                    // Blank speed/gear, but keep reading the rest and keep retrying.
                     guard generation == id else { return }
                     oversized = true
                     sample.speed = nil
                     sample.gear = nil
+                    sample.powerKW = nil
+                    sample.navMinutes = nil
+                    sample.navKm = nil
                     sample.driveTime = nil
                 }
-                // Battery is a separate request every ~15 s; a failure only blanks the battery card.
-                if lastCharge.map({ now.timeIntervalSince($0) >= 15 }) ?? true {
-                    lastCharge = now
-                    if let charge = try? await link.read(.charge), generation == id,
-                       charge.hasChargeState, charge.chargeState.optionalBatteryLevel != nil {
-                        sample.battery = DashSample.percent(Int(charge.chargeState.batteryLevel))
-                        sample.chargeTime = sample.battery == nil ? nil : Date()
-                    }
+                // A failure only blanks that card; it is retried later with a longer wait.
+                if let category = slow.next(at: now) {
+                    let data = try? await link.read(category)
                     guard generation == id else { return }
+                    let ok = data.map { apply(category, $0) } ?? false
+                    slow.finished(category, at: Date(), ok: ok)
                 }
                 if oversized {
                     if sample.battery != nil { state = .live }
@@ -122,6 +132,42 @@ final class DashModel: ObservableObject {
                 try await Task.sleep(nanoseconds: 950_000_000)
             }
         }
+    }
+
+    /// Stores one slower reply. Returns false when the reply had none of the fields we show.
+    private func apply(_ category: TeslaVehicle.DashboardCategory, _ data: CarServer_VehicleData) -> Bool {
+        switch category {
+        case .charge:
+            guard data.hasChargeState else { return false }
+            let c = data.chargeState
+            let battery = DashSample.percent(c.optionalBatteryLevel != nil ? Int(c.batteryLevel) : nil)
+            let range = DashSample.km(c.optionalBatteryRange != nil ? Double(c.batteryRange) : nil)
+            guard battery != nil || range != nil else { return false }
+            sample.battery = battery
+            sample.rangeKm = range.map { Int($0.rounded()) }
+            sample.chargeTime = Date()
+        case .climate:
+            guard data.hasClimateState else { return false }
+            let c = data.climateState
+            guard let temp = DashSample.celsius(c.optionalOutsideTempCelsius != nil
+                                                ? Double(c.outsideTempCelsius) : nil) else { return false }
+            sample.outsideTemp = temp
+            sample.climateTime = Date()
+        case .tires:
+            guard data.hasTirePressureState else { return false }
+            let t = data.tirePressureState
+            let tires = DashSample.TirePressure(
+                frontLeft: DashSample.bar(t.optionalTpmsPressureFl != nil ? Double(t.tpmsPressureFl) : nil),
+                frontRight: DashSample.bar(t.optionalTpmsPressureFr != nil ? Double(t.tpmsPressureFr) : nil),
+                rearLeft: DashSample.bar(t.optionalTpmsPressureRl != nil ? Double(t.tpmsPressureRl) : nil),
+                rearRight: DashSample.bar(t.optionalTpmsPressureRr != nil ? Double(t.tpmsPressureRr) : nil))
+            guard !tires.isEmpty else { return false }
+            sample.tires = tires
+            sample.tireTime = Date()
+        case .drive:
+            return false
+        }
+        return true
     }
 
     private func run(_ newState: State, value: String, initial: String,
@@ -148,6 +194,23 @@ final class DashModel: ObservableObject {
         } catch {
             state = .failed
             message = (error as? DashError)?.errorDescription ?? "無法開始藍牙操作。"
+        }
+    }
+
+    /// Schedules the slower categories: battery every 15 s, outside temperature every 30 s,
+    /// tyre pressure every 60 s. A failed category waits four times as long before retrying.
+    struct SlowReads {
+        private static let intervals: [(TeslaVehicle.DashboardCategory, TimeInterval)] =
+            [(.charge, 15), (.climate, 30), (.tires, 60)]
+        private var due: [TeslaVehicle.DashboardCategory: Date] = [:]
+
+        func next(at now: Date) -> TeslaVehicle.DashboardCategory? {
+            Self.intervals.first { (due[$0.0] ?? .distantPast) <= now }?.0
+        }
+
+        mutating func finished(_ category: TeslaVehicle.DashboardCategory, at now: Date, ok: Bool) {
+            let interval = Self.intervals.first { $0.0 == category }?.1 ?? 30
+            due[category] = now.addingTimeInterval(ok ? interval : interval * 4)
         }
     }
 
@@ -200,7 +263,12 @@ final class DashModel: ObservableObject {
                 let now = Date()
                 let speeds = [0, 0, 18, 32, 49, 55, 40, 22, 0]
                 sample = DashSample(speed: speeds[index], gear: index == 0 ? "P" : "D",
-                                    battery: 72, driveTime: now, chargeTime: now)
+                                    battery: 72, driveTime: now, chargeTime: now,
+                                    powerKW: [0, 0, 38, 22, 15, 9, -12, -18, 0][index],
+                                    navMinutes: 14, navKm: 9.6, rangeKm: 341,
+                                    outsideTemp: 21.5, climateTime: now,
+                                    tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),
+                                    tireTime: now)
                 index = (index + 1) % speeds.count
                 do { try await Task.sleep(nanoseconds: 950_000_000) } catch { break }
             }

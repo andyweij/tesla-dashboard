@@ -20,6 +20,7 @@ enum VehicleStage: String, Sendable {
     case authenticate = "車機驗證唯讀金鑰"
     case read = "讀取車速檔位"
     case readCharge = "讀取電量"
+    case readExtra = "讀取附加資訊"
 }
 
 struct VehicleStageError: Error {
@@ -113,7 +114,15 @@ final class VehicleBLE {
         guard let session else { throw DashError.invalidPacket }
         let response: CarServer_Response
         do { response = try await session.readDashboard(category) }
-        catch { throw VehicleStageError(stage: category == .drive ? .read : .readCharge, cause: error) }
+        catch {
+            let stage: VehicleStage
+            switch category {
+            case .drive: stage = .read
+            case .charge: stage = .readCharge
+            case .climate, .tires: stage = .readExtra
+            }
+            throw VehicleStageError(stage: stage, cause: error)
+        }
         guard case .vehicleData(let data)? = response.responseMsg else { throw DashError.invalidPacket }
         return data
     }
