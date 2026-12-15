@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum DashTab: String, CaseIterable {
     case dash, car, settings
@@ -126,12 +127,23 @@ struct DashboardScreen: View {
     let s: DashSample
     let wide: Bool
     let size: CGSize
+    var camera: CameraAlert? = nil
+    /// GPS speed (km/h), used for the over-limit check when the car's speed is not shown.
+    var gpsSpeed: Double? = nil
+
+    /// Current speed is above the camera's limit (not judged for cameras with a doubtful position).
+    private var overLimit: Bool {
+        guard let camera, !camera.camera.suspect, let limit = camera.camera.limit else { return false }
+        let speed = s.speed.map(Double.init) ?? gpsSpeed
+        return speed.map { $0 > Double(limit) } ?? false
+    }
 
     var body: some View {
         if wide {
             HStack(spacing: 36) {
                 speed(min(size.height * 0.42, 170))
                 VStack(alignment: .leading, spacing: 22) {
+                    cameraSlot
                     gears
                     power
                     navigation
@@ -142,6 +154,7 @@ struct DashboardScreen: View {
         } else {
             VStack(spacing: 30) {
                 Spacer(minLength: 0)
+                cameraSlot
                 speed(min(size.width * 0.42, 190))
                 gears
                 power
@@ -156,7 +169,8 @@ struct DashboardScreen: View {
         VStack(spacing: 0) {
             Text(s.speed.map { String($0) } ?? "—")
                 .font(Theme.display(fontSize))
-                .foregroundColor(Theme.text)
+                .foregroundColor(overLimit ? Theme.alert : Theme.text)
+                .animation(.easeInOut(duration: 0.25), value: overLimit)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text("km/h").font(.system(.callout, design: .serif)).foregroundColor(Theme.secondary)
@@ -164,6 +178,19 @@ struct DashboardScreen: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(s.speed.map { "車速 \($0) 公里每小時" } ?? "沒有即時車速")
+    }
+
+    /// Fixed-height slot so the speed does not jump when an alert appears.
+    private var cameraSlot: some View {
+        ZStack {
+            if let camera {
+                CameraPill(alert: camera, overLimit: overLimit)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .frame(height: 44)
+        .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+        .animation(.easeInOut(duration: 0.25), value: camera?.index)
     }
 
     private var gears: some View {
@@ -217,6 +244,50 @@ struct DashboardScreen: View {
             .frame(height: 40)
             .glass(in: Capsule())
             .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+        }
+    }
+}
+
+/// "📷 測速 70 · 320 m": the camera ahead. Solid alert colour while over its limit.
+struct CameraPill: View {
+    let alert: CameraAlert
+    let overLimit: Bool
+
+    private var title: String {
+        let kind: String
+        switch alert.camera.kind {
+        case .speed: kind = "測速"
+        case .section: kind = "區間測速"
+        case .redLight: kind = "路口照相"
+        }
+        // A camera whose position is doubtful may belong to another road: do not show its limit.
+        guard !alert.camera.suspect, let limit = alert.camera.limit else { return kind }
+        return "\(kind) \(limit)"
+    }
+
+    private var distance: String {
+        alert.distance >= 1000
+            ? String(format: "%.1f km", alert.distance / 1000)
+            : "\(Int((alert.distance / 10).rounded()) * 10) m"
+    }
+
+    var body: some View {
+        let content = HStack(spacing: 8) {
+            Image(systemName: "camera.fill").font(.system(size: 14, weight: .semibold))
+            Text(title).font(.subheadline.weight(.semibold))
+            Text("·").foregroundColor(overLimit ? .white.opacity(0.7) : Theme.secondary)
+            Text(distance).font(.system(.subheadline, design: .serif).monospacedDigit())
+        }
+        .foregroundColor(overLimit ? .white : Theme.text)
+        .padding(.horizontal, 16)
+        .frame(height: 40)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("前方\(title)，\(distance)\(overLimit ? "，已超速" : "")")
+
+        if overLimit {
+            content.background(Theme.alert, in: Capsule())
+        } else {
+            content.glass(in: Capsule())
         }
     }
 }
@@ -346,8 +417,20 @@ struct SettingsScreen: View {
     @ObservedObject var model: DashModel
     @Binding var vin: String
     @Binding var orientation: OrientationChoice
+    @ObservedObject var cameras: CameraMonitor
+    @Binding var cameraAlerts: Bool
     let done: () -> Void
     @State private var confirmPair = false
+
+    private var cameraStatus: String? {
+        switch cameras.status {
+        case .off: return nil
+        case .needsPermission: return "需要位置權限：請在系統提示中選擇「使用 App 期間」。"
+        case .denied: return "位置權限已關閉。請到 iPhone 設定 › 隱私權與安全性 › 定位服務，為這個 App 開啟。"
+        case .noData: return "找不到內建的測速照相資料。"
+        case .active: return "開啟中：App 在前景時使用手機 GPS。"
+        }
+    }
 
     // e.g. "0.1.8 (10)", from MARKETING_VERSION and CURRENT_PROJECT_VERSION.
     static let versionText: String = {
@@ -385,6 +468,27 @@ struct SettingsScreen: View {
                     Text(model.message).font(.footnote).foregroundColor(Theme.text)
                     Text("只申請 Vehicle Monitor。請先停在 P 檔，備妥原廠卡片，依中控提示確認。若車輛拒絕唯讀角色，不改用車主或駕駛權限。")
                         .font(.footnote).foregroundColor(Theme.secondary)
+                }
+
+                section("測速照相提醒") {
+                    Toggle(isOn: $cameraAlerts) {
+                        Text("前方測速照相提醒").font(Theme.body).foregroundColor(Theme.text)
+                    }
+                    .tint(Theme.accent)
+                    if let cameraStatus {
+                        Text(cameraStatus).font(.footnote)
+                            .foregroundColor(cameras.status == .denied ? Theme.warning : Theme.text)
+                    }
+                    if cameras.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                        Button("開啟 iPhone 設定") { UIApplication.shared.open(url) }
+                            .buttonStyle(PillButtonStyle(prominent: false))
+                    }
+                    Text("只提醒固定式測速照相（不含移動式與臨檢）。位置只在手機上計算，不會上傳。語音提醒將在之後版本加入，預設關閉。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                    if let db = cameras.database {
+                        Text("資料來源：內政部警政署「測速執法設置點」，\(db.cameras.count) 筆，資料日期 \(db.date)。\(db.license)。")
+                            .font(.footnote).foregroundColor(Theme.secondary)
+                    }
                 }
 
                 section("畫面方向") {

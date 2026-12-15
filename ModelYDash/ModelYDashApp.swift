@@ -80,6 +80,8 @@ enum OrientationChoice: String {
 
 struct DashboardView: View {
     @StateObject private var model = DashModel()
+    @StateObject private var cameras = CameraMonitor()
+    @AppStorage("cameraAlerts") private var cameraAlerts = false
     @AppStorage("localDashboardVIN") private var vin = ""
     @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
     @Environment(\.scenePhase) private var phase
@@ -107,11 +109,19 @@ struct DashboardView: View {
             updateScreenLock(phase: phase)
             orientation.apply()
             if UserDefaults.standard.bool(forKey: "uiDemo") { model.demo() }
+            cameras.carSpeed = { [model] in model.sample.display(at: Date()).speed }
+            cameras.configure(enabled: cameraAlerts, foreground: phase == .active)
         }
+        .onChange(of: cameraAlerts) { enabled in
+            cameras.configure(enabled: enabled, foreground: phase == .active)
+            updateScreenLock(phase: phase)
+        }
+        .onChange(of: cameras.status) { _ in updateScreenLock(phase: phase) }
         .onChange(of: orientation) { $0.apply() }
         .onChange(of: model.state) { _ in updateScreenLock(phase: phase) }
         .onChange(of: phase) { newPhase in
             updateScreenLock(phase: newPhase)
+            cameras.configure(enabled: cameraAlerts, foreground: newPhase == .active)
             switch newPhase {
             case .background:
                 // iOS ends foreground BLE in the background; stop cleanly and remember to resume.
@@ -139,7 +149,8 @@ struct DashboardView: View {
     @ViewBuilder
     private func content(wide: Bool, size: CGSize) -> some View {
         if tab == .settings {
-            SettingsScreen(model: model, vin: $vin, orientation: $orientation) {
+            SettingsScreen(model: model, vin: $vin, orientation: $orientation,
+                           cameras: cameras, cameraAlerts: $cameraAlerts) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { tab = .dash }
             }
         } else {
@@ -150,7 +161,9 @@ struct DashboardView: View {
                                stale: model.state == .live && shown.driveTime == nil,
                                connect: connect, stop: stop)
                     if tab == .dash {
-                        DashboardScreen(s: shown, wide: wide, size: size)
+                        DashboardScreen(s: shown, wide: wide, size: size,
+                                        camera: model.state == .demo ? CameraMonitor.demoAlert : cameras.alert,
+                                        gpsSpeed: cameras.gpsSpeed)
                     } else {
                         VehicleScreen(s: shown, wide: wide)
                     }
@@ -173,9 +186,9 @@ struct DashboardView: View {
     }
 
     // Auto-lock would background the app, which cancels BLE and ends the dashboard. Keep the screen on
-    // while pairing, connecting, reading or showing demo data; let it sleep once stopped or failed.
+    // while pairing, connecting, reading, showing demo data or watching for speed cameras.
     private func updateScreenLock(phase: ScenePhase) {
-        let keepOn = phase == .active && model.busy
+        let keepOn = phase == .active && (model.busy || (cameraAlerts && cameras.status == .active))
         if UIApplication.shared.isIdleTimerDisabled != keepOn {
             UIApplication.shared.isIdleTimerDisabled = keepOn
         }

@@ -11,6 +11,7 @@ enum Theme {
     static let accent = Color(light: 0xC6613F, dark: 0xDE8565)
     static let regen = Color(light: 0x4F8A5B, dark: 0x7DB487)
     static let warning = Color(light: 0xB7791F, dark: 0xE3A857)
+    static let alert = Color(light: 0xC2402F, dark: 0xEE6B57)
 
     /// Large readings: a quiet serif with fixed-width digits.
     static func display(_ size: CGFloat) -> Font {
