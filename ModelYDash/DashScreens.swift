@@ -475,6 +475,10 @@ struct SettingsScreen: View {
     @Binding var carName: String
     let done: () -> Void
     @State private var confirmPair = false
+    /// The VIN is read-only until "編輯" is tapped, so it cannot be changed by accident.
+    @State private var editingVIN = false
+    @State private var draftVIN = ""
+    @State private var vinError: String?
 
     private var cameraStatus: String? {
         switch cameras.status {
@@ -507,16 +511,7 @@ struct SettingsScreen: View {
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(Theme.hairline, lineWidth: 0.5))
-                    SecureField("17 碼 VIN（只存在這支手機）", text: $vin)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled(true)
-                        .disabled(model.busy)
-                        .foregroundColor(Theme.text)
-                        .padding(.horizontal, 16)
-                        .frame(height: 50)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Theme.hairline, lineWidth: 0.5))
+                    vinRow
                     Button("連線讀車況") { model.connect(vin); done() }
                         .buttonStyle(PillButtonStyle(prominent: true))
                         .disabled(model.busy)
@@ -598,6 +593,73 @@ struct SettingsScreen: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("只有車主在中控確認後才算配對。這不會取代原本的 Tesla 手機鑰匙。")
+        }
+    }
+
+    /// Last four characters only, e.g. "•••• •••• •••• 1234".
+    private var maskedVIN: String {
+        vin.isEmpty ? "尚未設定" : "•••••••••••••" + String(vin.suffix(4))
+    }
+
+    @ViewBuilder
+    private var vinRow: some View {
+        if editingVIN || vin.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    SecureField("17 碼 VIN（只存在這支手機）", text: vin.isEmpty && !editingVIN ? $vin : $draftVIN)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled(true)
+                        .foregroundColor(Theme.text)
+                    if editingVIN {
+                        Button("取消") { editingVIN = false; vinError = nil }
+                            .font(.subheadline).foregroundColor(Theme.secondary)
+                        Button("完成") { saveVIN() }
+                            .font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 50)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.accent.opacity(0.6), lineWidth: 1))
+                .disabled(model.busy)
+                if let vinError {
+                    Text(vinError).font(.footnote).foregroundColor(Theme.warning)
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.fill").font(.system(size: 13)).foregroundColor(Theme.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("VIN").font(.caption2).foregroundColor(Theme.secondary)
+                    Text(maskedVIN).font(.system(.subheadline, design: .monospaced)).foregroundColor(Theme.text)
+                }
+                Spacer()
+                Button("編輯") {
+                    draftVIN = vin
+                    vinError = nil
+                    editingVIN = true
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(Theme.accent)
+                .disabled(model.busy)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 56)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("VIN 已鎖定，末四碼 \(String(vin.suffix(4)))")
+        }
+    }
+
+    private func saveVIN() {
+        do {
+            vin = try DashModel.validatedVIN(draftVIN)
+            vinError = nil
+            editingVIN = false
+        } catch {
+            vinError = "VIN 必須是 17 碼英數字（不含 I、O、Q）。未儲存，原本的 VIN 保持不變。"
         }
     }
 
