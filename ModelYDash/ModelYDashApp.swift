@@ -4,12 +4,84 @@ import Combine
 
 @main
 struct ModelYDashApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     var body: some Scene { WindowGroup { DashboardView() } }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationChoice.current.mask
+    }
+}
+
+/// Screen orientation chosen with the rotate button. iOS does not tell apps whether the system
+/// rotation lock is on, so the button is always there: "auto" follows the phone (and its rotation lock),
+/// while a fixed choice also works with the rotation lock on.
+enum OrientationChoice: String {
+    case auto, portrait, landscape
+    static let storageKey = "dashOrientation"
+
+    static var current: OrientationChoice {
+        OrientationChoice(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .auto
+    }
+
+    var mask: UIInterfaceOrientationMask {
+        switch self {
+        case .auto: return [.portrait, .landscapeLeft, .landscapeRight]
+        case .portrait: return .portrait
+        case .landscape: return .landscape
+        }
+    }
+
+    var next: OrientationChoice {
+        switch self {
+        case .auto: return .portrait
+        case .portrait: return .landscape
+        case .landscape: return .auto
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .auto: return "自動"
+        case .portrait: return "直向"
+        case .landscape: return "橫向"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .auto: return "arrow.triangle.2.circlepath"
+        case .portrait: return "iphone"
+        case .landscape: return "iphone.landscape"
+        }
+    }
+
+    /// Asks iOS to re-read the supported orientations and rotate now if needed.
+    @MainActor func apply() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        if #available(iOS 16.0, *) {
+            scene?.windows.forEach { $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+            if self != .auto {
+                scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+            }
+        } else {
+            // iOS 15 (iPhone 7): the long-standing orientation nudge, then let UIKit re-evaluate.
+            switch self {
+            case .portrait: UIDevice.current.setValue(UIInterfaceOrientation.portrait.rawValue, forKey: "orientation")
+            case .landscape: UIDevice.current.setValue(UIInterfaceOrientation.landscapeRight.rawValue, forKey: "orientation")
+            case .auto: break
+            }
+            UIViewController.attemptRotationToDeviceOrientation()
+        }
+    }
 }
 
 struct DashboardView: View {
     @StateObject private var model = DashModel()
     @AppStorage("localDashboardVIN") private var vin = ""
+    @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
     @Environment(\.scenePhase) private var phase
     @State private var showSetup = false
     private let cyan = Color(red: 0.40, green: 0.88, blue: 1.0)
@@ -25,6 +97,15 @@ struct DashboardView: View {
                         Label("MODEL Y", systemImage: "gauge")
                             .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                         Spacer()
+                        Button {
+                            orientation = orientation.next
+                            orientation.apply()
+                        } label: {
+                            Label(orientation.label, systemImage: orientation.symbol)
+                                .font(.system(.footnote, design: .monospaced).weight(.semibold))
+                                .frame(minHeight: 46)
+                        }
+                        .accessibilityLabel("畫面方向：\(orientation.label)，點一下切換")
                         Button { showSetup = true } label: {
                             Image(systemName: "gearshape").frame(width: 46, height: 46)
                         }
@@ -65,7 +146,10 @@ struct DashboardView: View {
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showSetup) { SetupView(vin: $vin, model: model) }
-        .onAppear { updateScreenLock(phase: phase) }
+        .onAppear {
+            updateScreenLock(phase: phase)
+            orientation.apply()
+        }
         .onChange(of: model.state) { _ in updateScreenLock(phase: phase) }
         .onChange(of: phase) { newPhase in
             updateScreenLock(phase: newPhase)
