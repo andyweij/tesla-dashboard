@@ -25,35 +25,82 @@ enum DashTab: String, CaseIterable {
 
 struct GlassTabBar: View {
     @Binding var selection: DashTab
-    @Namespace private var pill
+
+    /// Finger position while dragging across the bar; nil when not dragging.
+    @State private var dragX: CGFloat?
+    @State private var hovered: DashTab?
+    private let feedback = UISelectionFeedbackGenerator()
+
+    static let itemWidth: CGFloat = 78
+    static let spacing: CGFloat = 4
+    static let inset: CGFloat = 5
+    private var tabs: [DashTab] { DashTab.allCases }
+
+    private func offset(of index: Int) -> CGFloat { CGFloat(index) * (Self.itemWidth + Self.spacing) }
+
+    private func nearest(to x: CGFloat) -> DashTab {
+        let index = Int(((x - Self.itemWidth / 2) / (Self.itemWidth + Self.spacing)).rounded())
+        return tabs[min(max(index, 0), tabs.count - 1)]
+    }
+
+    /// Pill position: under the finger while dragging, else under the selected tab.
+    private var pillOffset: CGFloat {
+        let maxOffset = offset(of: tabs.count - 1)
+        if let dragX { return min(max(dragX - Self.itemWidth / 2, 0), maxOffset) }
+        return offset(of: tabs.firstIndex(of: selection) ?? 0)
+    }
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(DashTab.allCases, id: \.self) { tab in
-                Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = tab }
-                } label: {
+        let highlighted = hovered ?? selection
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Theme.accent.opacity(dragX == nil ? 0.14 : 0.2))
+                .frame(width: Self.itemWidth, height: 50)
+                .scaleEffect(dragX == nil ? 1 : 1.08)
+                .offset(x: pillOffset)
+            HStack(spacing: Self.spacing) {
+                ForEach(tabs, id: \.self) { tab in
                     VStack(spacing: 3) {
                         Image(systemName: tab.symbol).font(.system(size: 17, weight: .medium))
                         Text(tab.title).font(.caption2.weight(.medium))
                     }
-                    .foregroundColor(selection == tab ? Theme.accent : Theme.secondary)
-                    .frame(width: 78, height: 50)
-                    .background {
-                        if selection == tab {
-                            Capsule().fill(Theme.accent.opacity(0.14))
-                                .matchedGeometryEffect(id: "selected", in: pill)
-                        }
-                    }
-                    .contentShape(Capsule())
+                    .foregroundColor(highlighted == tab ? Theme.accent : Theme.secondary)
+                    .frame(width: Self.itemWidth, height: 50)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(selection == tab ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { select(tab) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tab.title)
-                .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
         }
-        .padding(5)
+        .contentShape(Capsule())
+        // Tap a tab, or drag the highlight across the bar and let go on a tab.
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { value in
+                    let x = value.location.x
+                    if dragX == nil { feedback.prepare() }
+                    withAnimation(.interactiveSpring(response: 0.25, dampingFraction: 0.85)) { dragX = x }
+                    let tab = nearest(to: x)
+                    if tab != hovered {
+                        if hovered != nil { feedback.selectionChanged() }
+                        hovered = tab
+                    }
+                }
+                .onEnded { value in
+                    select(nearest(to: value.location.x))
+                }
+        )
+        .padding(Self.inset)
         .glass(in: Capsule(), interactive: true)
+    }
+
+    private func select(_ tab: DashTab) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            selection = tab
+            dragX = nil
+            hovered = nil
+        }
     }
 }
 
@@ -61,6 +108,9 @@ struct GlassTabBar: View {
 
 struct DashHeader: View {
     @ObservedObject var model: DashModel
+    let carName: String
+    /// Opens Settings, where the name is edited.
+    let editName: () -> Void
     @Binding var orientation: OrientationChoice
     let stale: Bool
     let connect: () -> Void
@@ -85,7 +135,11 @@ struct DashHeader: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Circle().fill(dot).frame(width: 8, height: 8)
-                Text("Model Y").font(Theme.title).foregroundColor(Theme.text)
+                Button(action: editName) {
+                    Text(carName).font(Theme.title).foregroundColor(Theme.text).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("點一下到設定修改名稱")
                 Spacer()
                 Button { orientation = orientation.next } label: {
                     HStack(spacing: 5) {
@@ -418,6 +472,7 @@ struct SettingsScreen: View {
     @ObservedObject var cameras: CameraMonitor
     @Binding var cameraAlerts: Bool
     @Binding var cameraVoice: Bool
+    @Binding var carName: String
     let done: () -> Void
     @State private var confirmPair = false
 
@@ -445,6 +500,13 @@ struct SettingsScreen: View {
                 Text("設定").font(Theme.display(30)).foregroundColor(Theme.text).padding(.top, 12)
 
                 section("車輛") {
+                    TextField("車輛名稱（顯示在左上角）", text: $carName)
+                        .foregroundColor(Theme.text)
+                        .padding(.horizontal, 16)
+                        .frame(height: 50)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Theme.hairline, lineWidth: 0.5))
                     SecureField("17 碼 VIN（只存在這支手機）", text: $vin)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled(true)
@@ -486,6 +548,8 @@ struct SettingsScreen: View {
                     if cameraAlerts && cameraVoice {
                         Button("試聽語音") { cameras.voice.preview() }
                             .buttonStyle(PillButtonStyle(prominent: false))
+                        Text(CameraVoice.voiceDescription)
+                            .font(.footnote).foregroundColor(Theme.secondary)
                     }
                     if cameras.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Button("開啟 iPhone 設定") { UIApplication.shared.open(url) }

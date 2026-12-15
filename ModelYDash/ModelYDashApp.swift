@@ -83,6 +83,7 @@ struct DashboardView: View {
     @StateObject private var cameras = CameraMonitor()
     @AppStorage("cameraAlerts") private var cameraAlerts = false
     @AppStorage("cameraVoice") private var cameraVoice = false
+    @AppStorage("carName") private var carName = "Model Y"
     @AppStorage("localDashboardVIN") private var vin = ""
     @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
     @Environment(\.scenePhase) private var phase
@@ -153,14 +154,18 @@ struct DashboardView: View {
     private func content(wide: Bool, size: CGSize) -> some View {
         if tab == .settings {
             SettingsScreen(model: model, vin: $vin, orientation: $orientation,
-                           cameras: cameras, cameraAlerts: $cameraAlerts, cameraVoice: $cameraVoice) {
+                           cameras: cameras, cameraAlerts: $cameraAlerts, cameraVoice: $cameraVoice,
+                           carName: $carName) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { tab = .dash }
             }
         } else {
             TimelineView(.periodic(from: .now, by: 0.25)) { tick in
                 let shown = model.sample.display(at: tick.date)
                 VStack(spacing: 0) {
-                    DashHeader(model: model, orientation: $orientation,
+                    DashHeader(model: model,
+                               carName: carName.trimmingCharacters(in: .whitespaces).isEmpty ? "Model Y" : carName,
+                               editName: { withAnimation { tab = .settings } },
+                               orientation: $orientation,
                                stale: model.state == .live && shown.driveTime == nil,
                                connect: connect, stop: stop)
                     if tab == .dash {

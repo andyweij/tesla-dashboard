@@ -54,8 +54,32 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
                                  options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? session.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "zh-TW")
+        utterance.voice = Self.bestVoice
         synthesizer.speak(utterance)
+    }
+
+    /// Best Mandarin (Taiwan) voice installed on the phone: premium, then enhanced, then the default.
+    /// Better voices are free downloads in iOS Settings › Accessibility › Spoken Content › Voices.
+    static var bestVoice: AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language == "zh-TW" }
+            .max { $0.quality.rawValue < $1.quality.rawValue }
+            ?? AVSpeechSynthesisVoice(language: "zh-TW")
+    }
+
+    static var voiceDescription: String {
+        guard let voice = bestVoice else { return "這支手機沒有中文（台灣）語音。" }
+        let quality: String
+        switch voice.quality.rawValue {
+        case 3: quality = "高品質"
+        case 2: quality = "增強"
+        default: quality = "標準"
+        }
+        var text = "目前語音：\(voice.name)（\(quality)），iOS 內建、離線合成。"
+        if voice.quality.rawValue < 2 {
+            text += "可到 iPhone 設定 › 輔助使用 › 朗讀內容 › 聲音 › 中文（台灣）免費下載增強版，聽起來更自然。"
+        }
+        return text
     }
 
     private func deactivate() {
