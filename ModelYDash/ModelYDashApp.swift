@@ -84,6 +84,8 @@ struct DashboardView: View {
     @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
     @Environment(\.scenePhase) private var phase
     @State private var showSetup = false
+    // Set when going to the background ended a connection; reconnects on return to the app.
+    @State private var resumeOnActive = false
     private let cyan = Color(red: 0.40, green: 0.88, blue: 1.0)
 
     var body: some View {
@@ -129,7 +131,7 @@ struct DashboardView: View {
                         Text("輔助顯示 · 以原車中控為準").font(.caption).foregroundColor(.secondary)
                         Spacer()
                         if model.busy {
-                            Button("停止") { model.stop() }
+                            Button("停止") { resumeOnActive = false; model.stop() }
                                 .buttonStyle(.bordered)
                         } else {
                             Button("連線") { if vin.isEmpty { showSetup = true } else { model.connect(vin) } }
@@ -153,7 +155,22 @@ struct DashboardView: View {
         .onChange(of: model.state) { _ in updateScreenLock(phase: phase) }
         .onChange(of: phase) { newPhase in
             updateScreenLock(phase: newPhase)
-            if newPhase == .background { model.stop("已移到背景，回到 App 請重新連線。") }
+            switch newPhase {
+            case .background:
+                // iOS ends foreground BLE in the background; stop cleanly and remember to resume.
+                let wasReading = model.state == .connecting || model.state == .live
+                if model.busy {
+                    model.stop(wasReading ? "已移到背景，回到 App 會自動重新連線。" : "已移到背景，回到 App 請重新操作。")
+                }
+                resumeOnActive = wasReading
+            case .active:
+                if resumeOnActive {
+                    resumeOnActive = false
+                    if !vin.isEmpty && !model.busy { model.connect(vin) }
+                }
+            default:
+                break
+            }
         }
         // Re-assert now and then: iOS can drop the setting (e.g. after a system alert or Control Center).
         .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
@@ -258,7 +275,7 @@ struct SetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmPair = false
 
-    // e.g. "0.1.6 (8)", from MARKETING_VERSION and CURRENT_PROJECT_VERSION.
+    // e.g. "0.1.7 (9)", from MARKETING_VERSION and CURRENT_PROJECT_VERSION.
     static let versionText: String = {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
