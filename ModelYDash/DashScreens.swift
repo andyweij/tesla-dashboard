@@ -583,6 +583,10 @@ struct SettingsScreen: View {
                     }
                 }
 
+                section("連線紀錄") {
+                    ConnectionLogEntry(log: model.log)
+                }
+
                 section("畫面方向") {
                     Picker("畫面方向", selection: $orientation) {
                         Text("自動").tag(OrientationChoice.auto)
@@ -695,6 +699,103 @@ struct SettingsScreen: View {
             Caption(title)
             content()
         }
+    }
+}
+
+/// Settings row that opens the connection log.
+private struct ConnectionLogEntry: View {
+    @ObservedObject var log: ConnectionLog
+    @State private var showing = false
+
+    var body: some View {
+        Button("查看連線紀錄（\(log.events.count) 筆）") { showing = true }
+            .buttonStyle(PillButtonStyle(prominent: false))
+        Text("自動記下每次漏掉回覆、中斷重連與停止的時間、當時時速檔位和原因，最多保留 \(ConnectionLog.limit) 筆，只存在這支手機。")
+            .font(.footnote).foregroundColor(Theme.secondary)
+            .sheet(isPresented: $showing) { ConnectionLogView(log: log) }
+    }
+}
+
+struct ConnectionLogView: View {
+    @ObservedObject var log: ConnectionLog
+    @Environment(\.presentationMode) private var presentation
+    @State private var confirmClear = false
+    @State private var copied = false
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                if log.events.isEmpty {
+                    Text("還沒有紀錄。連線讀車況後，中斷或重連時會記在這裡。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                        .multilineTextAlignment(.center).padding(32)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(log.events.reversed()) { event in row(event) }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+            .navigationTitle("連線紀錄")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { presentation.wrappedValue.dismiss() }.foregroundColor(Theme.accent)
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(copied ? "已複製" : "複製") {
+                        UIPasteboard.general.string = log.text
+                        copied = true
+                    }
+                    .foregroundColor(Theme.accent)
+                    .disabled(log.events.isEmpty)
+                    Button("清除") { confirmClear = true }
+                        .foregroundColor(Theme.alert)
+                        .disabled(log.events.isEmpty)
+                }
+            }
+            .confirmationDialog("清除全部連線紀錄？", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("清除", role: .destructive) { log.clear() }
+                Button("取消", role: .cancel) {}
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func color(_ kind: ConnectionEvent.Kind) -> Color {
+        switch kind {
+        case .connected: return Theme.regen
+        case .missed: return Theme.secondary
+        case .reconnecting: return Theme.warning
+        case .failed: return Theme.alert
+        case .stopped: return Theme.text
+        }
+    }
+
+    private func row(_ event: ConnectionEvent) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle().fill(color(event.kind)).frame(width: 8, height: 8).padding(.top, 6)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(event.title).font(.subheadline.weight(.semibold)).foregroundColor(Theme.text)
+                    Spacer()
+                    Text(ConnectionEvent.timeFormat.string(from: event.time))
+                        .font(.caption).monospacedDigit().foregroundColor(Theme.secondary)
+                }
+                if !event.context.isEmpty {
+                    Text(event.context).font(.caption).foregroundColor(Theme.secondary)
+                }
+                if !event.detail.isEmpty {
+                    Text(event.detail).font(.footnote).foregroundColor(Theme.text)
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

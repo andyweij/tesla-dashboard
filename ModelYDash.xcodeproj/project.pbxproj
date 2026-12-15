@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		84BCC7A8B2B95F3308A1E1EE /* CameraVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E086046290B5F336F6524AFB /* CameraVoice.swift */; };
+		F7D8A80267105609458A1832 /* ConnectionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADC44CEC4D37EE3A05DD709F /* ConnectionLog.swift */; };
 		6CA70FCB824ECDC0B6FAC360 /* CameraMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D481FCB4052297388EA6E101 /* CameraMonitor.swift */; };
 		1711EE7F02F122D2407C2628 /* cameras.json in Resources */ = {isa = PBXBuildFile; fileRef = 0B3C308CC9D143FC09BAAB13 /* cameras.json */; };
 		D6EB4EA5358BAA6EE6EF7CC0 /* SpeedCameras.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32D2CA10710B556172BF250 /* SpeedCameras.swift */; };
@@ -24,6 +25,7 @@
 
 /* Begin PBXFileReference section */
 		E086046290B5F336F6524AFB /* CameraVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraVoice.swift; sourceTree = "<group>"; };
+		ADC44CEC4D37EE3A05DD709F /* ConnectionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionLog.swift; sourceTree = "<group>"; };
 		D481FCB4052297388EA6E101 /* CameraMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMonitor.swift; sourceTree = "<group>"; };
 		0B3C308CC9D143FC09BAAB13 /* cameras.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cameras.json; sourceTree = "<group>"; };
 		E32D2CA10710B556172BF250 /* SpeedCameras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedCameras.swift; sourceTree = "<group>"; };
@@ -65,6 +67,7 @@
 				0B3C308CC9D143FC09BAAB13 /* cameras.json */,
 				D481FCB4052297388EA6E101 /* CameraMonitor.swift */,
 				E086046290B5F336F6524AFB /* CameraVoice.swift */,
+				ADC44CEC4D37EE3A05DD709F /* ConnectionLog.swift */,
 				4E63AA10FA4B84C886096276 /* DashModel.swift */,
 				2C51B2F5E9D75D2FA6BCF96B /* DashReading.swift */,
 				E2E93ABB812365A86582FB4D /* DashTheme.swift */,
@@ -158,6 +161,7 @@
 			files = (
 				6CA70FCB824ECDC0B6FAC360 /* CameraMonitor.swift in Sources */,
 				84BCC7A8B2B95F3308A1E1EE /* CameraVoice.swift in Sources */,
+				F7D8A80267105609458A1832 /* ConnectionLog.swift in Sources */,
 				9E43D46A1AF93719588DC2AF /* DashModel.swift in Sources */,
 				68839ADD23A0E77687068F13 /* DashReading.swift in Sources */,
 				580D04CCDB485C62256C633F /* DashTheme.swift in Sources */,
@@ -189,7 +193,7 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = 7L9KWYAL83;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Model Y 儀表";
@@ -199,7 +203,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.2.7;
+				MARKETING_VERSION = 0.2.8;
 				"ONLY_ACTIVE_ARCH[sdk=iphonesimulator*]" = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.modelydash.monitor;
 				PRODUCT_NAME = ModelYDash;
@@ -233,7 +237,7 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = 7L9KWYAL83;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Model Y 儀表";
@@ -243,7 +247,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.2.7;
+				MARKETING_VERSION = 0.2.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.modelydash.monitor;
 				PRODUCT_NAME = ModelYDash;
 				SDKROOT = iphoneos;

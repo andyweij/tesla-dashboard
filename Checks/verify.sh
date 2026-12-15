@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 output="$(mktemp -d)"
 trap 'rm -rf "$output"' EXIT
 swiftc ModelYDash/DashReading.swift Checks/ReadingTests.swift -o "$output/reading-tests"
+swiftc ModelYDash/ConnectionLog.swift Checks/LogTests.swift -o "$output/log-tests"
+"$output/log-tests"
 swiftc ModelYDash/SpeedCameras.swift Checks/CameraTests.swift -o "$output/camera-tests"
 "$output/camera-tests" ModelYDash/cameras.json
 "$output/reading-tests"

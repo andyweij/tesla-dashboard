@@ -11,6 +11,9 @@ final class DashModel: ObservableObject {
     private var job: Task<Void, Never>?
     private var link: VehicleBLE?
     private var generation = UUID()
+    /// Connection events, kept on this phone (Settings › 連線紀錄).
+    let log = ConnectionLog()
+    private var connectedSince: Date?
 
     var busy: Bool { [.pairing, .connecting, .live, .demo].contains(state) }
 
@@ -22,6 +25,8 @@ final class DashModel: ObservableObject {
     }
 
     func stop(_ reason: String = "已中斷；不顯示舊讀數。") {
+        if state == .live || state == .connecting { record(.stopped, reason) }
+        connectedSince = nil
         generation = UUID()
         job?.cancel()
         job = nil
@@ -63,11 +68,19 @@ final class DashModel: ObservableObject {
             guard let key = try VehicleKey.load(vin) else { throw DashError.missingKey }
             var link = first
             var failures = 0
+            self?.connectedSince = Date()
             while true {
+                var logged = false
                 do {
                     try await link.connect(key: key)
                     guard let self, generation == id else { return }
-                    try await poll(link, id: id) { failures = 0 }
+                    try await poll(link, id: id) {
+                        if !logged {
+                            self.record(.connected, failures > 0 ? "自動重連成功（第 \(failures) 次）" : "")
+                            logged = true
+                        }
+                        failures = 0
+                    }
                     return
                 } catch {
                     // A dropped link or a missed reply (for example while waiting at a light) reconnects
@@ -75,10 +88,11 @@ final class DashModel: ObservableObject {
                     guard let self, generation == id, !Task.isCancelled else { return }
                     failures += 1
                     guard Self.isTransient(error), failures <= Self.maxReconnects else { throw error }
+                    let reason = Self.vehicleMessage(error).trimmingCharacters(in: CharacterSet(charactersIn: "。"))
+                    record(.reconnecting, "\(reason)（第 \(failures) 次重連）")
                     link.close()
                     sample = DashSample()
                     state = .connecting
-                    let reason = Self.vehicleMessage(error).trimmingCharacters(in: CharacterSet(charactersIn: "。"))
                     message = "連線中斷（\(reason)），自動重新連線中（第 \(failures) 次）…"
                     try await Task.sleep(nanoseconds: UInt64(min(failures, 5)) * 1_000_000_000)
                     guard generation == id else { return }
@@ -170,6 +184,7 @@ final class DashModel: ObservableObject {
             } catch where Self.isTransient(error) && missed < 1 {
                 // One missed reply: try again shortly instead of dropping the connection.
                 guard generation == id else { return }
+                record(.missed, Self.vehicleMessage(error).trimmingCharacters(in: CharacterSet(charactersIn: "。")))
                 missed += 1
                 try await Task.sleep(nanoseconds: 300_000_000)
                 continue
@@ -193,6 +208,13 @@ final class DashModel: ObservableObject {
             }
             try await Task.sleep(nanoseconds: 950_000_000)
         }
+    }
+
+    private func record(_ kind: ConnectionEvent.Kind, _ detail: String) {
+        let now = Date()
+        log.add(ConnectionEvent(time: now, kind: kind, detail: detail,
+                                speed: sample.speed, gear: sample.gear,
+                                sinceConnect: connectedSince.map { now.timeIntervalSince($0) }))
     }
 
     /// Stores one slower reply. Returns false when the reply had none of the fields we show.
@@ -246,10 +268,13 @@ final class DashModel: ObservableObject {
                     try await operation(vin, fresh, id)
                 } catch {
                     guard let self, generation == id else { return }
+                    let failedMessage = Self.vehicleMessage(error)
+                    if newState == .connecting { record(.failed, failedMessage) }
+                    connectedSince = nil
                     endLink()
                     sample = DashSample()
                     state = .failed
-                    message = Self.vehicleMessage(error)
+                    message = failedMessage
                 }
             }
         } catch {
