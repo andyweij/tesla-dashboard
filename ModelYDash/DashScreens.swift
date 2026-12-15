@@ -379,15 +379,15 @@ struct VehicleScreen: View {
             Group {
                 if wide {
                     HStack(alignment: .top, spacing: 12) {
-                        VStack(spacing: 12) { battery; temperature }
+                        VStack(spacing: 12) { battery; HStack(spacing: 12) { temperature; odometer } }
                         tires
                     }
                 } else {
-                    VStack(spacing: 12) { battery; temperature; tires }
+                    VStack(spacing: 12) { battery; HStack(spacing: 12) { temperature; odometer }; tires }
                 }
             }
             .padding(.top, 18)
-            Text("電量每 15 秒、外溫每 30 秒、胎壓每 60 秒更新；讀不到時顯示 —。")
+            Text("總里程隨車速每秒更新；電量每 15 秒、外溫每 30 秒、胎壓每 60 秒更新；讀不到時顯示 —。")
                 .font(.footnote)
                 .foregroundColor(Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -432,6 +432,31 @@ struct VehicleScreen: View {
         .card()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(s.outsideTemp.map { String(format: "車外溫度 %.0f 度", $0) } ?? "沒有車外溫度")
+    }
+
+    private var odometer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Caption("總里程")
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(s.odometerKm.map(Self.grouped) ?? "—")
+                    .font(Theme.display(44)).foregroundColor(Theme.text)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                Text("km").font(Theme.display(20)).foregroundColor(Theme.secondary)
+            }
+        }
+        .card()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(s.odometerKm.map { "總里程 \($0) 公里" } ?? "沒有總里程")
+    }
+
+    /// 12345 → "12,345".
+    static func grouped(_ value: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = ","
+        f.groupingSize = 3
+        return f.string(from: NSNumber(value: value)) ?? String(value)
     }
 
     private var tires: some View {

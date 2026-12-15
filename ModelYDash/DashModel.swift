@@ -89,6 +89,8 @@ final class DashModel: ObservableObject {
                         sample.navMinutes = minutes.flatMap { $0.isFinite && (0...6000).contains($0) ? Int($0.rounded()) : nil }
                         sample.navKm = DashSample.km(d.optionalActiveRouteMilesToArrival != nil
                                                      ? Double(d.activeRouteMilesToArrival) : nil)
+                        sample.odometerKm = DashSample.odometerKm(d.optionalOdometerInHundredthsOfAMile != nil
+                                                                  ? Int(d.odometerInHundredthsOfAMile) : nil)
                         // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
                         // which would make fresh readings look stale.
                         sample.driveTime = Date()
@@ -98,6 +100,7 @@ final class DashModel: ObservableObject {
                         sample.powerKW = nil
                         sample.navMinutes = nil
                         sample.navKm = nil
+                        sample.odometerKm = nil
                         sample.driveTime = nil
                     }
                 } catch where Self.isOversizedReply(error) {
@@ -110,6 +113,7 @@ final class DashModel: ObservableObject {
                     sample.powerKW = nil
                     sample.navMinutes = nil
                     sample.navKm = nil
+                    sample.odometerKm = nil
                     sample.driveTime = nil
                 }
                 // A failure only blanks that card; it is retried later with a longer wait.
@@ -268,7 +272,7 @@ final class DashModel: ObservableObject {
                                     navMinutes: 14, navKm: 9.6, rangeKm: 341,
                                     outsideTemp: 21.5, climateTime: now,
                                     tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),
-                                    tireTime: now)
+                                    tireTime: now, odometerKm: 12_345)
                 index = (index + 1) % speeds.count
                 do { try await Task.sleep(nanoseconds: 950_000_000) } catch { break }
             }

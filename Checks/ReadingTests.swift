@@ -24,6 +24,12 @@ struct ReadingTests {
         precondition(extra.display(at: now.addingTimeInterval(76)).outsideTemp == nil)
         precondition(extra.display(at: now.addingTimeInterval(130)).tires != nil)
         precondition(extra.display(at: now.addingTimeInterval(136)).tires == nil)
+        extra.odometerKm = 12_345
+        precondition(extra.display(at: now).odometerKm == 12_345)
+        precondition(extra.display(at: now.addingTimeInterval(3.01)).odometerKm == nil)
+        precondition(DashSample.odometerKm(767_085) == 12_345)
+        precondition(DashSample.odometerKm(0) == nil && DashSample.odometerKm(-5) == nil)
+        precondition(DashSample.odometerKm(nil) == nil && DashSample.odometerKm(300_000_000) == nil)
         precondition(DashSample.power(-30) == -30 && DashSample.power(5000) == nil)
         precondition(DashSample.bar(2.9) == 2.9 && DashSample.bar(0) == nil)
         precondition(DashSample.celsius(.nan) == nil && DashSample.km(100)! > 160)
