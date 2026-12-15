@@ -1,0 +1,60 @@
+name: Screenshots
+
+on:
+  push:
+    paths:
+      - "ModelYDash/**"
+      - ".github/workflows/screenshots.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    # Demo-mode screenshots of each tab in light and dark mode on an iOS Simulator.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
+          phones = [d for d in devs if d["name"].startswith("iPhone")]
+          pro = [d for d in phones if "Pro" in d["name"] and "Max" not in d["name"]]
+          print((pro or phones)[-1]["udid"])')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$UDID"
+      - name: Build for simulator
+        run: |
+          xcodebuild -project ModelYDash.xcodeproj -scheme ModelYDash \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
+      - name: Capture
+        run: |
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/ModelYDash.app
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          mkdir -p shots
+          shot() {
+            xcrun simctl terminate "$UDID" com.modelydash.monitor 2>/dev/null || true
+            xcrun simctl launch "$UDID" com.modelydash.monitor -uiDemo YES -uiTab "$2" -dashOrientation "$3"
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "shots/$1.png"
+          }
+          for mode in light dark; do
+            xcrun simctl ui "$UDID" appearance "$mode"
+            shot "$mode-dash" dash auto
+            shot "$mode-car" car auto
+            shot "$mode-settings" settings auto
+          done
+          shot dark-dash-landscape dash landscape
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots

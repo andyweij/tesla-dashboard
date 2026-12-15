@@ -1,0 +1,459 @@
+import SwiftUI
+
+enum DashTab: String, CaseIterable {
+    case dash, car, settings
+
+    var title: String {
+        switch self {
+        case .dash: return "儀表"
+        case .car: return "車況"
+        case .settings: return "設定"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .dash: return "gauge"
+        case .car: return "car"
+        case .settings: return "slider.horizontal.3"
+        }
+    }
+}
+
+// MARK: - Floating glass tab bar
+
+struct GlassTabBar: View {
+    @Binding var selection: DashTab
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(DashTab.allCases, id: \.self) { tab in
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = tab }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.symbol).font(.system(size: 17, weight: .medium))
+                        Text(tab.title).font(.caption2.weight(.medium))
+                    }
+                    .foregroundColor(selection == tab ? Theme.accent : Theme.secondary)
+                    .frame(width: 78, height: 50)
+                    .background {
+                        if selection == tab {
+                            Capsule().fill(Theme.accent.opacity(0.14))
+                                .matchedGeometryEffect(id: "selected", in: pill)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selection == tab ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .glass(in: Capsule(), interactive: true)
+    }
+}
+
+// MARK: - Header (dashboard and vehicle tabs)
+
+struct DashHeader: View {
+    @ObservedObject var model: DashModel
+    @Binding var orientation: OrientationChoice
+    let stale: Bool
+    let connect: () -> Void
+    let stop: () -> Void
+
+    private var dot: Color {
+        switch model.state {
+        case .live: return Theme.regen
+        case .connecting, .pairing: return Theme.warning
+        case .demo: return Theme.accent
+        case .failed: return Theme.warning
+        case .idle, .confirmKey: return Theme.secondary.opacity(0.5)
+        }
+    }
+
+    private var statusColor: Color {
+        if stale || model.state == .failed { return Theme.warning }
+        return model.state == .demo ? Theme.accent : Theme.secondary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Circle().fill(dot).frame(width: 8, height: 8)
+                Text("Model Y").font(Theme.title).foregroundColor(Theme.text)
+                Spacer()
+                Button { orientation = orientation.next } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: orientation.symbol).font(.system(size: 13, weight: .semibold))
+                        Text(orientation.label).font(.footnote.weight(.medium))
+                    }
+                    .foregroundColor(Theme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glass(in: Capsule(), interactive: true)
+                .accessibilityLabel("畫面方向：\(orientation.label)，點一下切換")
+                Button(action: model.busy ? stop : connect) {
+                    Text(model.busy ? "停止" : "連線")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(model.busy ? Theme.text : Theme.accent)
+                        .padding(.horizontal, 18)
+                        .frame(height: 38)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glass(in: Capsule(), interactive: true)
+            }
+            Text(stale ? "車速資料已過期或未回報" : model.message)
+                .font(.footnote)
+                .foregroundColor(statusColor)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 8)
+    }
+}
+
+// MARK: - Dashboard tab
+
+struct DashboardScreen: View {
+    let s: DashSample
+    let wide: Bool
+    let size: CGSize
+
+    var body: some View {
+        if wide {
+            HStack(spacing: 36) {
+                speed(min(size.height * 0.42, 170))
+                VStack(alignment: .leading, spacing: 22) {
+                    gears
+                    power
+                    navigation
+                }
+                .frame(maxWidth: 340)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 30) {
+                Spacer(minLength: 0)
+                speed(min(size.width * 0.42, 190))
+                gears
+                power
+                navigation
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func speed(_ fontSize: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Text(s.speed.map { String($0) } ?? "—")
+                .font(Theme.display(fontSize))
+                .foregroundColor(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text("km/h").font(.system(.callout, design: .serif)).foregroundColor(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(s.speed.map { "車速 \($0) 公里每小時" } ?? "沒有即時車速")
+    }
+
+    private var gears: some View {
+        HStack(spacing: 26) {
+            ForEach(["P", "R", "N", "D"], id: \.self) { gear in
+                let current = s.gear == gear
+                VStack(spacing: 6) {
+                    Text(gear)
+                        .font(.system(size: 21, weight: current ? .semibold : .regular, design: .serif))
+                        .foregroundColor(current ? Theme.accent : Theme.secondary.opacity(0.45))
+                    Circle().fill(current ? Theme.accent : Color.clear).frame(width: 5, height: 5)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("檔位 \(s.gear ?? "未知")")
+    }
+
+    private var power: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Caption("功率")
+                Spacer()
+                Text(s.powerKW.map { "\($0) kW" } ?? "— kW")
+                    .font(.system(.subheadline, design: .serif).monospacedDigit())
+                    .foregroundColor(Theme.text)
+            }
+            PowerBar(kw: s.powerKW)
+            HStack {
+                Text("回收").font(.caption2).foregroundColor(Theme.secondary)
+                Spacer()
+                Text("輸出").font(.caption2).foregroundColor(Theme.secondary)
+            }
+        }
+        .frame(maxWidth: 360)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(s.powerKW.map { "功率 \($0) 千瓦" } ?? "沒有功率資料")
+    }
+
+    @ViewBuilder
+    private var navigation: some View {
+        if s.navMinutes != nil || s.navKm != nil {
+            let parts = [s.navMinutes.map { "剩 \($0) 分" }, s.navKm.map { String(format: "%.1f km", $0) }]
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill").foregroundColor(Theme.accent)
+                Text(parts.compactMap { $0 }.joined(separator: " · ")).foregroundColor(Theme.text)
+            }
+            .font(Theme.body)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .glass(in: Capsule())
+            .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+        }
+    }
+}
+
+/// Thin centre-zero bar: regeneration grows left in green, output grows right in the accent.
+struct PowerBar: View {
+    let kw: Int?
+    private let fullScale = 150.0
+
+    var body: some View {
+        GeometryReader { geo in
+            let half = geo.size.width / 2
+            let value = Double(kw ?? 0)
+            let width = half * min(abs(value) / fullScale, 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.hairline).frame(height: 4)
+                Capsule().fill(value < 0 ? Theme.regen : Theme.accent)
+                    .frame(width: width, height: 4)
+                    .offset(x: value < 0 ? half - width : half)
+                Rectangle().fill(Theme.secondary.opacity(0.5)).frame(width: 1, height: 10).offset(x: half - 0.5)
+            }
+            .frame(height: 10)
+            .animation(.easeOut(duration: 0.4), value: kw)
+        }
+        .frame(height: 10)
+    }
+}
+
+// MARK: - Vehicle tab
+
+struct VehicleScreen: View {
+    let s: DashSample
+    let wide: Bool
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            Group {
+                if wide {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(spacing: 12) { battery; temperature }
+                        tires
+                    }
+                } else {
+                    VStack(spacing: 12) { battery; temperature; tires }
+                }
+            }
+            .padding(.top, 18)
+            Text("電量每 15 秒、外溫每 30 秒、胎壓每 60 秒更新；讀不到時顯示 —。")
+                .font(.footnote)
+                .foregroundColor(Theme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 12)
+        }
+    }
+
+    private var battery: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Caption("電量")
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(s.battery.map { String($0) } ?? "—").font(Theme.display(54)).foregroundColor(Theme.text)
+                Text("%").font(Theme.display(22)).foregroundColor(Theme.secondary)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.hairline)
+                    Capsule().fill(Theme.accent)
+                        .frame(width: geo.size.width * CGFloat(s.battery ?? 0) / 100)
+                }
+            }
+            .frame(height: 6)
+            Text(s.rangeKm.map { "預估續航 \($0) km" } ?? "預估續航 —")
+                .font(Theme.body)
+                .foregroundColor(Theme.secondary)
+        }
+        .card()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("電量 \(s.battery.map { "\($0)%" } ?? "未知")，"
+                            + "預估續航 \(s.rangeKm.map { "\($0) 公里" } ?? "未知")")
+    }
+
+    private var temperature: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Caption("車外溫度")
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(s.outsideTemp.map { String(format: "%.0f", $0) } ?? "—")
+                    .font(Theme.display(44)).foregroundColor(Theme.text)
+                Text("°C").font(Theme.display(20)).foregroundColor(Theme.secondary)
+            }
+        }
+        .card()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(s.outsideTemp.map { String(format: "車外溫度 %.0f 度", $0) } ?? "沒有車外溫度")
+    }
+
+    private var tires: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Caption("胎壓 · bar")
+            HStack(spacing: 18) {
+                VStack(spacing: 30) { tire("左前", s.tires?.frontLeft); tire("左後", s.tires?.rearLeft) }
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(Theme.hairline, lineWidth: 1.5)
+                    .frame(width: 56, height: 112)
+                VStack(spacing: 30) { tire("右前", s.tires?.frontRight); tire("右後", s.tires?.rearRight) }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .card()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("胎壓 左前 \(bar(s.tires?.frontLeft)) 右前 \(bar(s.tires?.frontRight)) "
+                            + "左後 \(bar(s.tires?.rearLeft)) 右後 \(bar(s.tires?.rearRight)) bar")
+    }
+
+    private func bar(_ value: Double?) -> String { value.map { String(format: "%.1f", $0) } ?? "—" }
+
+    private func tire(_ name: String, _ value: Double?) -> some View {
+        VStack(spacing: 2) {
+            Text(bar(value)).font(Theme.display(24)).foregroundColor(Theme.text)
+            Text(name).font(.caption2).foregroundColor(Theme.secondary)
+        }
+        .frame(minWidth: 56)
+    }
+}
+
+// MARK: - Settings tab
+
+struct SettingsScreen: View {
+    @ObservedObject var model: DashModel
+    @Binding var vin: String
+    @Binding var orientation: OrientationChoice
+    let done: () -> Void
+    @State private var confirmPair = false
+
+    // e.g. "0.1.8 (10)", from MARKETING_VERSION and CURRENT_PROJECT_VERSION.
+    static let versionText: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }()
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 28) {
+                Text("設定").font(Theme.display(30)).foregroundColor(Theme.text).padding(.top, 12)
+
+                section("車輛") {
+                    SecureField("17 碼 VIN（只存在這支手機）", text: $vin)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled(true)
+                        .disabled(model.busy)
+                        .foregroundColor(Theme.text)
+                        .padding(.horizontal, 16)
+                        .frame(height: 50)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Theme.hairline, lineWidth: 0.5))
+                    Button("連線讀車況") { model.connect(vin); done() }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                        .disabled(model.busy)
+                    Button("申請唯讀配對") { confirmPair = true }
+                        .buttonStyle(PillButtonStyle(prominent: false))
+                        .disabled(model.busy)
+                    if model.busy {
+                        Button("停止") { model.stop() }.buttonStyle(PillButtonStyle(prominent: false))
+                    }
+                    Text(model.message).font(.footnote).foregroundColor(Theme.text)
+                    Text("只申請 Vehicle Monitor。請先停在 P 檔，備妥原廠卡片，依中控提示確認。若車輛拒絕唯讀角色，不改用車主或駕駛權限。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                }
+
+                section("畫面方向") {
+                    Picker("畫面方向", selection: $orientation) {
+                        Text("自動").tag(OrientationChoice.auto)
+                        Text("直向").tag(OrientationChoice.portrait)
+                        Text("橫向").tag(OrientationChoice.landscape)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("「自動」跟隨手機擺法；手機開著直向鎖定時，選「橫向」也能轉成橫向。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                }
+
+                section("不連車") {
+                    Button("開啟示範資料") { model.demo(); done() }
+                        .buttonStyle(PillButtonStyle(prominent: false))
+                    Text("示範不使用藍牙或網路，數字不是車況。").font(.footnote).foregroundColor(Theme.secondary)
+                }
+
+                section("關於") {
+                    HStack {
+                        Text("版本").foregroundColor(Theme.text)
+                        Spacer()
+                        Text(Self.versionText).foregroundColor(Theme.secondary).monospacedDigit()
+                    }
+                    .font(Theme.body)
+                    .accessibilityElement(children: .combine)
+                    Text("輔助顯示 · 以原車中控為準").font(.footnote).foregroundColor(Theme.secondary)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .confirmationDialog("為這支手機新增唯讀金鑰？", isPresented: $confirmPair, titleVisibility: .visible) {
+            Button("送出唯讀配對請求") { model.pair(vin) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只有車主在中控確認後才算配對。這不會取代原本的 Tesla 手機鑰匙。")
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Caption(title)
+            content()
+        }
+    }
+}
+
+struct PillButtonStyle: ButtonStyle {
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        PillBody(configuration: configuration, prominent: prominent)
+    }
+
+    private struct PillBody: View {
+        let configuration: ButtonStyle.Configuration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(prominent ? .white : Theme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(prominent ? Theme.accent : Theme.surface, in: Capsule())
+                .overlay(Capsule().stroke(prominent ? Color.clear : Theme.hairline, lineWidth: 0.5))
+                .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
+        }
+    }
+}
