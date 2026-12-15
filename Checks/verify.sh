@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 output="$(mktemp -d)"
 trap 'rm -rf "$output"' EXIT
 swiftc ModelYDash/DashReading.swift Checks/ReadingTests.swift -o "$output/reading-tests"
+swiftc ModelYDash/SpeedCameras.swift Checks/CameraTests.swift -o "$output/camera-tests"
+"$output/camera-tests" ModelYDash/cameras.json
 "$output/reading-tests"
 # Pairing request tests need SwiftProtobuf: build them as a throwaway package (first run fetches it).
 pkg="$output/pairing"
