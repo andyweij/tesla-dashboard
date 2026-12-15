@@ -82,12 +82,12 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
         }
         var text: String
         if #available(iOS 17.0, *) {
-            text = "使用 iPhone「朗讀內容」設定的中文（台灣）聲音、語速與音調（iOS 內建、離線合成）。未設定時用：\(voice.name)（\(quality)）。"
+            text = "使用 iPhone 設定 › 輔助使用 › 閱讀與朗讀（舊版 iOS 稱「朗讀內容」）裡的中文（台灣）聲音、語速與音調（iOS 內建、離線合成）。未設定時用：\(voice.name)（\(quality)）。"
         } else {
             text = "目前語音：\(voice.name)（\(quality)），iOS 內建、離線合成。"
         }
         if voice.quality.rawValue < 2 {
-            text += "可到 iPhone 設定 › 輔助使用 › 朗讀內容 › 聲音 › 中文（台灣）免費下載增強版，聽起來更自然。"
+            text += "可到 iPhone 設定 › 輔助使用 › 閱讀與朗讀（舊版稱「朗讀內容」）› 聲音 › 中文（台灣）免費下載增強版，聽起來更自然。"
         }
         return text
     }
