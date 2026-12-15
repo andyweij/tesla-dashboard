@@ -209,3 +209,30 @@ struct CameraAlertEngine {
         return true
     }
 }
+
+extension CameraAlert {
+    /// Over this camera's limit. Cameras with a doubtful position are never judged.
+    func isOverLimit(speed: Double?) -> Bool {
+        guard !camera.suspect, let limit = camera.limit, let speed else { return false }
+        return speed > Double(limit)
+    }
+
+    /// Kind of camera, as shown and spoken.
+    var kindText: String {
+        switch camera.kind {
+        case .speed: return "測速照相"
+        case .section: return "區間測速"
+        case .redLight: return "路口照相"
+        }
+    }
+
+    /// First announcement, e.g. "前方約 500 公尺，測速照相，速限 70".
+    var spokenText: String {
+        let metres = max(100, Int((distance / 100).rounded()) * 100)
+        var text = "前方約 \(metres) 公尺，\(kindText)"
+        if !camera.suspect, let limit = camera.limit { text += "，速限 \(limit)" }
+        return text
+    }
+
+    static let overLimitText = "已超速，請減速"
+}

@@ -133,9 +133,7 @@ struct DashboardScreen: View {
 
     /// Current speed is above the camera's limit (not judged for cameras with a doubtful position).
     private var overLimit: Bool {
-        guard let camera, !camera.camera.suspect, let limit = camera.camera.limit else { return false }
-        let speed = s.speed.map(Double.init) ?? gpsSpeed
-        return speed.map { $0 > Double(limit) } ?? false
+        camera?.isOverLimit(speed: s.speed.map(Double.init) ?? gpsSpeed) ?? false
     }
 
     var body: some View {
@@ -419,6 +417,7 @@ struct SettingsScreen: View {
     @Binding var orientation: OrientationChoice
     @ObservedObject var cameras: CameraMonitor
     @Binding var cameraAlerts: Bool
+    @Binding var cameraVoice: Bool
     let done: () -> Void
     @State private var confirmPair = false
 
@@ -479,11 +478,20 @@ struct SettingsScreen: View {
                         Text(cameraStatus).font(.footnote)
                             .foregroundColor(cameras.status == .denied ? Theme.warning : Theme.text)
                     }
+                    Toggle(isOn: $cameraVoice) {
+                        Text("語音提醒").font(Theme.body).foregroundColor(Theme.text)
+                    }
+                    .tint(Theme.accent)
+                    .disabled(!cameraAlerts)
+                    if cameraAlerts && cameraVoice {
+                        Button("試聽語音") { cameras.voice.preview() }
+                            .buttonStyle(PillButtonStyle(prominent: false))
+                    }
                     if cameras.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Button("開啟 iPhone 設定") { UIApplication.shared.open(url) }
                             .buttonStyle(PillButtonStyle(prominent: false))
                     }
-                    Text("只提醒固定式測速照相（不含移動式與臨檢）。位置只在手機上計算，不會上傳。語音提醒將在之後版本加入，預設關閉。")
+                    Text("只提醒固定式測速照相（不含移動式與臨檢）。位置只在手機上計算，不會上傳。語音會在新的測速點出現時唸一次，超速時再提醒一次；播放時會暫時降低音樂音量，手機連著車上藍牙音響時從車上喇叭播出，靜音模式下仍會播放。")
                         .font(.footnote).foregroundColor(Theme.secondary)
                     if let db = cameras.database {
                         Text("資料來源：內政部警政署「測速執法設置點」，\(db.cameras.count) 筆，資料日期 \(db.date)。\(db.license)。")

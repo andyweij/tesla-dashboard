@@ -16,6 +16,8 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var gpsSpeed: Double?
 
     let database: CameraDatabase?
+    /// Spoken alerts; off unless turned on in Settings.
+    let voice = CameraVoice()
     /// Speed from the car (km/h) when fresh; preferred over GPS speed.
     var carSpeed: @MainActor () -> Int? = { nil }
 
@@ -72,6 +74,8 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
         if updating { manager.stopUpdatingLocation(); updating = false }
         alert = nil
         gpsSpeed = nil
+        voice.stop()
+        voice.update(alert: nil, speed: nil)
     }
 
     private func handle(_ location: CLLocation) {
@@ -85,6 +89,7 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
         let fix = CameraAlertEngine.Fix(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
                                         course: course, speed: speed, time: location.timestamp)
         alert = engine?.update(fix)
+        voice.update(alert: alert, speed: speed)
     }
 
     // CLLocationManager calls back on the main thread (it was created there); hop to the main actor.

@@ -85,6 +85,19 @@ struct CameraTests {
         check(seen.count >= 8 && seen.first! > 390 && seen.min()! < 1, "alert counts down to the camera")
         check(cleared, "alert clears after passing")
 
+        // Spoken text and over-limit judgement.
+        let spoken = CameraAlert(index: 0, camera: camera(north: 0, limit: 70), distance: 480)
+        check(spoken.spokenText == "前方約 500 公尺，測速照相，速限 70", "spoken text")
+        let close = CameraAlert(index: 0, camera: camera(north: 0, limit: nil, kind: .redLight), distance: 30)
+        check(close.spokenText == "前方約 100 公尺，路口照相", "spoken text, no limit, minimum distance")
+        check(spoken.isOverLimit(speed: 71) && !spoken.isOverLimit(speed: 70) && !spoken.isOverLimit(speed: nil),
+              "over-limit judgement")
+        let doubtful = SpeedCamera(lat: 25, lon: 121.5, limit: 50, kind: .section, headings: [], highway: false,
+                                   suspect: true, coarse: false, address: "test")
+        let suspectAlert = CameraAlert(index: 0, camera: doubtful, distance: 900)
+        check(!suspectAlert.isOverLimit(speed: 99) && suspectAlert.spokenText == "前方約 900 公尺，區間測速",
+              "doubtful camera: no limit spoken, never over limit")
+
         // The bundled database.
         guard CommandLine.arguments.count > 1,
               let data = FileManager.default.contents(atPath: CommandLine.arguments[1]) else {

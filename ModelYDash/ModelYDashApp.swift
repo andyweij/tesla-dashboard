@@ -82,6 +82,7 @@ struct DashboardView: View {
     @StateObject private var model = DashModel()
     @StateObject private var cameras = CameraMonitor()
     @AppStorage("cameraAlerts") private var cameraAlerts = false
+    @AppStorage("cameraVoice") private var cameraVoice = false
     @AppStorage("localDashboardVIN") private var vin = ""
     @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
     @Environment(\.scenePhase) private var phase
@@ -110,8 +111,10 @@ struct DashboardView: View {
             orientation.apply()
             if UserDefaults.standard.bool(forKey: "uiDemo") { model.demo() }
             cameras.carSpeed = { [model] in model.sample.display(at: Date()).speed }
+            cameras.voice.enabled = cameraVoice
             cameras.configure(enabled: cameraAlerts, foreground: phase == .active)
         }
+        .onChange(of: cameraVoice) { cameras.voice.enabled = $0 }
         .onChange(of: cameraAlerts) { enabled in
             cameras.configure(enabled: enabled, foreground: phase == .active)
             updateScreenLock(phase: phase)
@@ -150,7 +153,7 @@ struct DashboardView: View {
     private func content(wide: Bool, size: CGSize) -> some View {
         if tab == .settings {
             SettingsScreen(model: model, vin: $vin, orientation: $orientation,
-                           cameras: cameras, cameraAlerts: $cameraAlerts) {
+                           cameras: cameras, cameraAlerts: $cameraAlerts, cameraVoice: $cameraVoice) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { tab = .dash }
             }
         } else {
