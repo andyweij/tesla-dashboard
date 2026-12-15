@@ -116,7 +116,7 @@ final class DashModel: ObservableObject {
                 if let category = slow.next(at: now) {
                     let data = try? await link.read(category)
                     guard generation == id else { return }
-                    let ok = data.map { apply(category, $0) } ?? false
+                    let ok = data.map { self.apply(category, $0) } ?? false
                     slow.finished(category, at: Date(), ok: ok)
                 }
                 if oversized {
