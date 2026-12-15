@@ -12,7 +12,7 @@
 
 v0.1.5 的變更：修正停在 P 檔也一直顯示「車機回覆超過藍牙大小上限（代碼 25）」、車速檔位與電量都是 —。
 - 讀車速檔位與電量時，請求會告訴車機「可接受 zlib 壓縮回覆」，讓回覆縮小到車機藍牙上限內。App 先以 AES‑GCM 驗證回覆，再解壓縮，並檢查 Adler‑32 與 4096 位元組上限；未加密卻標示壓縮的回覆一律丟棄。
-- 這個旗標不在 Tesla 公開協定文件內，依據是開源 ESP32 客戶端 [yoziru/tesla-ble](https://github.com/yoziru/tesla-ble)（引用 vehicle-command#472、#547 的回報，並在 Model 3 實測）。尚未在 2026 Model Y 實測。
+- 這個旗標不在 Tesla 公開協定文件內，依據是開源 ESP32 客戶端 [yoziru/tesla-ble](https://github.com/yoziru/tesla-ble)（引用 vehicle-command#472、#547 的回報，並在 Model 3 實測）。車主已在 2026 Model Y 實測 v0.1.5（7）：車速與電量可正常讀取，代碼 25 不再出現。
 - 車速檔位仍回代碼 25 時，照常每 15 秒讀電量，不再整個卡住；電量讀得到就會顯示。
 - 仍只用 Vehicle Monitor（role 5）唯讀金鑰，不需重新配對。
 
