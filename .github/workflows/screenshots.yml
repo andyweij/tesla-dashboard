@@ -54,6 +54,15 @@ jobs:
           done
           shot dark-dash-landscape dash landscape
           ls -la shots
+      - name: Print screenshots to the log
+        # Base64 copies in the job log, for readers that cannot download artifacts.
+        run: |
+          for f in shots/*.png; do
+            sips -Z 1000 "$f" >/dev/null
+            echo "SHOT-BEGIN $(basename "$f")"
+            base64 -i "$f" | fold -w 4000
+            echo "SHOT-END"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
