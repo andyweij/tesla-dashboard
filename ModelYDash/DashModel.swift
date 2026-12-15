@@ -59,55 +59,94 @@ final class DashModel: ObservableObject {
     }
 
     func connect(_ value: String) {
-        run(.connecting, value: value, initial: "正在驗證唯讀金鑰…") { [weak self] vin, link, id in
+        run(.connecting, value: value, initial: "正在驗證唯讀金鑰…") { [weak self] vin, first, id in
             guard let key = try VehicleKey.load(vin) else { throw DashError.missingKey }
-            try await link.connect(key: key)
-            guard let self, generation == id else { return }
-            // Slower categories: at most one of these per loop, so speed keeps its ~1 s cadence.
-            var slow = SlowReads()
-            while !Task.isCancelled && generation == id {
-                let now = Date()
-                var oversized = false
+            var link = first
+            var failures = 0
+            while true {
                 do {
-                    let data = try await link.read(.drive)
+                    try await link.connect(key: key)
+                    guard let self, generation == id else { return }
+                    try await poll(link, id: id) { failures = 0 }
+                    return
+                } catch {
+                    // A dropped link or a missed reply (for example while waiting at a light) reconnects
+                    // on its own; permanent problems (no key, Bluetooth off, refused) still stop here.
+                    guard let self, generation == id, !Task.isCancelled else { return }
+                    failures += 1
+                    guard Self.isTransient(error), failures <= Self.maxReconnects else { throw error }
+                    link.close()
+                    sample = DashSample()
+                    state = .connecting
+                    let reason = Self.vehicleMessage(error).trimmingCharacters(in: CharacterSet(charactersIn: "。"))
+                    message = "連線中斷（\(reason)），自動重新連線中（第 \(failures) 次）…"
+                    try await Task.sleep(nanoseconds: UInt64(min(failures, 5)) * 1_000_000_000)
                     guard generation == id else { return }
-                    if data.hasDriveState {
-                        let d = data.driveState
-                        let mph = d.optionalSpeedFloat != nil ? Double(d.speedFloat)
-                                : d.optionalSpeed != nil ? Double(d.speed) : nil
-                        sample.speed = DashSample.kmh(mph)
-                        switch d.shiftState.type {
-                        case .p?: sample.gear = "P"
-                        case .r?: sample.gear = "R"
-                        case .n?: sample.gear = "N"
-                        case .d?: sample.gear = "D"
-                        default: sample.gear = nil
-                        }
-                        sample.powerKW = DashSample.power(d.optionalPower != nil ? Int(d.power) : nil)
-                        let minutes = d.optionalActiveRouteMinutesToArrival != nil
-                            ? Double(d.activeRouteMinutesToArrival) : nil
-                        sample.navMinutes = minutes.flatMap { $0.isFinite && (0...6000).contains($0) ? Int($0.rounded()) : nil }
-                        sample.navKm = DashSample.km(d.optionalActiveRouteMilesToArrival != nil
-                                                     ? Double(d.activeRouteMilesToArrival) : nil)
-                        sample.odometerKm = DashSample.odometerKm(d.optionalOdometerInHundredthsOfAMile != nil
-                                                                  ? Int(d.odometerInHundredthsOfAMile) : nil)
-                        // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
-                        // which would make fresh readings look stale.
-                        sample.driveTime = Date()
-                    } else {
-                        sample.speed = nil
-                        sample.gear = nil
-                        sample.powerKW = nil
-                        sample.navMinutes = nil
-                        sample.navKm = nil
-                        sample.odometerKm = nil
-                        sample.driveTime = nil
+                    link = try VehicleBLE(vin: vin)
+                    self.link = link
+                }
+            }
+        }
+    }
+
+    /// Consecutive failed reconnects before giving up (about a minute), so a car that has driven
+    /// away or gone to sleep does not keep the phone awake forever.
+    static let maxReconnects = 8
+
+    static func isTransient(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        let cause = (error as? VehicleStageError)?.cause ?? error
+        if let local = cause as? DashError { return local == .invalidPacket }
+        guard let ble = cause as? TeslaError else { return true }
+        switch ble {
+        case .bluetoothUnauthorized, .bluetoothPoweredOff, .bluetoothUnsupported, .bluetoothUnavailable,
+             .keyNotPaired, .invalidVIN, .missingPrivateKey, .maxBLEConnectionsExceeded, .whitelistError:
+            return false
+        case .protocolFault(let code):
+            return code == responseMTUExceeded
+        default:
+            return true
+        }
+    }
+
+    /// Reads until cancelled. Throws after two drive reads in a row fail, so one missed reply
+    /// does not end the connection. Calls `succeeded` after every good drive read.
+    private func poll(_ link: VehicleBLE, id: UUID, succeeded: () -> Void) async throws {
+        var missed = 0
+        // Slower categories: at most one of these per loop, so speed keeps its ~1 s cadence.
+        var slow = SlowReads()
+        while !Task.isCancelled && generation == id {
+            let now = Date()
+            var oversized = false
+            do {
+                let data = try await link.read(.drive)
+                guard generation == id else { return }
+                missed = 0
+                succeeded()
+                if data.hasDriveState {
+                    let d = data.driveState
+                    let mph = d.optionalSpeedFloat != nil ? Double(d.speedFloat)
+                            : d.optionalSpeed != nil ? Double(d.speed) : nil
+                    sample.speed = DashSample.kmh(mph)
+                    switch d.shiftState.type {
+                    case .p?: sample.gear = "P"
+                    case .r?: sample.gear = "R"
+                    case .n?: sample.gear = "N"
+                    case .d?: sample.gear = "D"
+                    default: sample.gear = nil
                     }
-                } catch where Self.isOversizedReply(error) {
-                    // The car still refused the drive reply as too large (even with compression offered).
-                    // Blank speed/gear, but keep reading the rest and keep retrying.
-                    guard generation == id else { return }
-                    oversized = true
+                    sample.powerKW = DashSample.power(d.optionalPower != nil ? Int(d.power) : nil)
+                    let minutes = d.optionalActiveRouteMinutesToArrival != nil
+                        ? Double(d.activeRouteMinutesToArrival) : nil
+                    sample.navMinutes = minutes.flatMap { $0.isFinite && (0...6000).contains($0) ? Int($0.rounded()) : nil }
+                    sample.navKm = DashSample.km(d.optionalActiveRouteMilesToArrival != nil
+                                                 ? Double(d.activeRouteMilesToArrival) : nil)
+                    sample.odometerKm = DashSample.odometerKm(d.optionalOdometerInHundredthsOfAMile != nil
+                                                              ? Int(d.odometerInHundredthsOfAMile) : nil)
+                    // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
+                    // which would make fresh readings look stale.
+                    sample.driveTime = Date()
+                } else {
                     sample.speed = nil
                     sample.gear = nil
                     sample.powerKW = nil
@@ -116,25 +155,43 @@ final class DashModel: ObservableObject {
                     sample.odometerKm = nil
                     sample.driveTime = nil
                 }
-                // A failure only blanks that card; it is retried later with a longer wait.
-                if let category = slow.next(at: now) {
-                    let data = try? await link.read(category)
-                    guard generation == id else { return }
-                    let ok = data.map { self.apply(category, $0) } ?? false
-                    slow.finished(category, at: Date(), ok: ok)
-                }
-                if oversized {
-                    if sample.battery != nil { state = .live }
-                    message = Self.oversizedMessage
-                } else {
-                    guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
-                        throw DashError.invalidPacket
-                    }
-                    state = .live
-                    message = "車輛資料 · 藍牙直連"
-                }
-                try await Task.sleep(nanoseconds: 950_000_000)
+            } catch where Self.isOversizedReply(error) {
+                // The car still refused the drive reply as too large (even with compression offered).
+                // Blank speed/gear, but keep reading the rest and keep retrying.
+                guard generation == id else { return }
+                oversized = true
+                sample.speed = nil
+                sample.gear = nil
+                sample.powerKW = nil
+                sample.navMinutes = nil
+                sample.navKm = nil
+                sample.odometerKm = nil
+                sample.driveTime = nil
+            } catch where Self.isTransient(error) && missed < 1 {
+                // One missed reply: try again shortly instead of dropping the connection.
+                guard generation == id else { return }
+                missed += 1
+                try await Task.sleep(nanoseconds: 300_000_000)
+                continue
             }
+            // A failure only blanks that card; it is retried later with a longer wait.
+            if let category = slow.next(at: now) {
+                let data = try? await link.read(category)
+                guard generation == id else { return }
+                let ok = data.map { self.apply(category, $0) } ?? false
+                slow.finished(category, at: Date(), ok: ok)
+            }
+            if oversized {
+                if sample.battery != nil { state = .live }
+                message = Self.oversizedMessage
+            } else {
+                guard sample.gear != nil || sample.speed != nil || sample.battery != nil else {
+                    throw DashError.invalidPacket
+                }
+                state = .live
+                message = "車輛資料 · 藍牙直連"
+            }
+            try await Task.sleep(nanoseconds: 950_000_000)
         }
     }
 
