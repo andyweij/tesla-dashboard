@@ -555,15 +555,15 @@ struct VehicleScreen: View {
             Group {
                 if wide {
                     HStack(alignment: .top, spacing: 12) {
-                        VStack(spacing: 12) { battery; HStack(spacing: 12) { temperature; odometer } }
-                        tires
+                        VStack(spacing: 12) { battery; temperature }
+                        VStack(spacing: 12) { tires; odometer }
                     }
                 } else {
-                    VStack(spacing: 12) { battery; HStack(spacing: 12) { temperature; odometer }; tires }
+                    VStack(spacing: 12) { battery; temperature; odometer; tires }
                 }
             }
             .padding(.top, 18)
-            Text("總里程隨車速每秒更新；電量每 15 秒、外溫每 30 秒、胎壓每 60 秒更新；讀不到時顯示 —。")
+            Text("總里程隨車速每秒更新；電量每 15 秒、溫度與空調每 30 秒、胎壓每 60 秒更新；讀不到時顯示 —。")
                 .font(.footnote)
                 .foregroundColor(Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -597,17 +597,35 @@ struct VehicleScreen: View {
     }
 
     private var temperature: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Caption("車外溫度")
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(s.outsideTemp.map { String(format: "%.0f", $0) } ?? "—")
-                    .font(Theme.display(44)).foregroundColor(Theme.text)
-                Text("°C").font(Theme.display(20)).foregroundColor(Theme.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            Caption("溫度")
+            HStack(alignment: .firstTextBaseline) {
+                degrees("車外", s.outsideTemp)
+                degrees("車內", s.insideTemp)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(climate).font(Theme.display(24)).foregroundColor(Theme.text)
+                    Text(s.climateOn == true ? s.tempSetting.map { String(format: "空調 · 設定 %.1f°C", $0) } ?? "空調" : "空調")
+                        .font(.caption).foregroundColor(Theme.secondary)
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .card()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(s.outsideTemp.map { String(format: "車外溫度 %.0f 度", $0) } ?? "沒有車外溫度")
+        .accessibilityElement(children: .combine)
+    }
+
+    private var climate: String { s.climateOn.map { $0 ? "開啟" : "關閉" } ?? "—" }
+
+    private func degrees(_ name: String, _ value: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value.map { String(format: "%.0f", $0) } ?? "—").font(Theme.display(40)).foregroundColor(Theme.text)
+                Text("°C").font(Theme.display(18)).foregroundColor(Theme.secondary)
+            }
+            Text(name).font(.caption).foregroundColor(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var odometer: some View {

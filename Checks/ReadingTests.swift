@@ -26,6 +26,10 @@ struct ReadingTests {
         precondition(extra.display(at: now.addingTimeInterval(8.01)).powerKW == nil)
         precondition(extra.display(at: now.addingTimeInterval(36)).rangeKm == nil)
         precondition(extra.display(at: now.addingTimeInterval(60)).outsideTemp == 18)
+        extra.insideTemp = 25; extra.climateOn = true; extra.tempSetting = 23
+        precondition(extra.display(at: now.addingTimeInterval(60)).insideTemp == 25)
+        let late = extra.display(at: now.addingTimeInterval(76))
+        precondition(late.insideTemp == nil && late.climateOn == nil && late.tempSetting == nil)
         precondition(extra.display(at: now.addingTimeInterval(76)).outsideTemp == nil)
         precondition(extra.display(at: now.addingTimeInterval(130)).tires != nil)
         precondition(extra.display(at: now.addingTimeInterval(136)).tires == nil)

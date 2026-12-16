@@ -108,8 +108,8 @@ struct AnalysisResult: View {
 
     private var color: Color {
         switch analysis.status {
-        case "良好": return Theme.regen
-        case "需留意": return Theme.warning
+        case "省電", "良好": return Theme.regen
+        case "偏耗電", "需留意": return Theme.warning
         default: return Theme.secondary
         }
     }

@@ -7,7 +7,7 @@ swiftc ModelYDash/DashReading.swift Checks/ReadingTests.swift -o "$output/readin
 swiftc ModelYDash/ConnectionLog.swift Checks/LogTests.swift -o "$output/log-tests"
 swiftc ModelYDash/Trips.swift ModelYDash/TripStore.swift Checks/TripTests.swift -o "$output/trip-tests"
 swiftc ModelYDash/Journey.swift Checks/JourneyTests.swift -o "$output/journey-tests"
-swiftc ModelYDash/Trips.swift ModelYDash/TripStore.swift ModelYDash/TripDigest.swift ModelYDash/Gemini.swift Checks/AnalysisTests.swift -o "$output/analysis-tests"
+swiftc ModelYDash/Trips.swift ModelYDash/TripStore.swift ModelYDash/TripDigest.swift ModelYDash/Gemini.swift ModelYDash/DashReading.swift Checks/AnalysisTests.swift -o "$output/analysis-tests"
 "$output/trip-tests"
 "$output/analysis-tests"
 "$output/journey-tests"

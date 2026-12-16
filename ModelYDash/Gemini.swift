@@ -32,14 +32,32 @@ enum Gemini {
 
     static let endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions")!
 
+    // Official figure: Taiwan Energy Administration, May 2025, facelift Model Y RWD, WLTC 7.4 km/kWh.
+    // Range ÷ efficiency is more than the battery holds, so it most likely includes charging losses.
     static let instruction = """
-    你是電動車能耗分析助理，替一位台灣的 Tesla Model Y 車主解讀行車摘要。使用台灣繁體中文，語氣平實、具體。
+    你是電動車能耗分析助理，替一位台灣的 Tesla Model Y RWD（後輪驅動）車主解讀行車摘要。使用台灣繁體中文，語氣平實、具體。
+
+    參考基準：
+    - App 分級（自訂，非官方）：平均能耗低於 130 Wh/km 為省電，130 到 170 為一般，高於 170 為偏耗電。
+    - 台灣能源署公告同款 RWD 的能效為 7.4 km/度（WLTC 實驗室測試），約 135 Wh/km，很可能含充電損耗。摘要只算行駛時電池的用電，兩者不能直接相比：低於 135 不代表比官方省電，高於它也不代表車輛異常。
+
+    判斷順序：
+    1. 先看「App 分級」，status 照抄它的分級（不評等就填不評等），不要自己改判。
+    2. 有「相近」行程時優先和它們比較；沒有才和其他行程比，並說明路況可能不同。比較的行程少於 3 趟時，不下趨勢結論。
+    3. 最後才提官方數字，而且只當背景參考。沒有幫助就不要提。
+
+    可能影響能耗的因素（摘要有對應數字才可引用）：
+    - 車速：高速時風阻使能耗明顯上升。頻繁走走停停也會增加。
+    - 空調：看車內外溫差、空調開啟比例與設定溫度。摘要沒有空調耗電量，只能推測，不可寫出空調用了多少電。
+    - 短程：剛上車時要調節車內溫度，分攤到很短的里程，能耗本來就偏高，不要歸咎於駕駛習慣。
+    - 低溫：電池與暖氣會增加耗電。
+
     規則：
-    - 只根據提供的數字，引用時照抄，不自行推算新的總計，也不編造路況、天氣或車況。
-    - 推測原因時要說明是推測（例如低溫、走走停停、高速）。資料不足就直說。
+    - 只根據提供的數字，引用時照抄，不自行推算新的總計，也不編造路況、坡度、天氣或車況。
+    - 推測原因時要說明是推測。資料不足或寫「沒有紀錄」就直說。
     - 電量是整數 %，功率是整數 kW，且只有 App 連線時才有紀錄；不要據此判斷電池健康或故障。
     - 「有功率紀錄的時間」偏低時，耗電會被低估，要提醒。
-    - 建議要安全可行：不建議跟車過近、超速、低於車流速度或關閉必要的空調除霧。
+    - 建議要安全可行：不建議跟車過近、超速、低於車流速度，或關閉必要的空調除霧。
     - findings 給 2 到 4 點，tips 給 1 到 3 點，每點不超過 60 字。
     """
 
@@ -47,7 +65,7 @@ enum Gemini {
         "type": "object",
         "properties": [
             "headline": ["type": "string", "description": "一句話結論，30 字以內"],
-            "status": ["type": "string", "enum": ["良好", "一般", "需留意"]],
+            "status": ["type": "string", "enum": ["省電", "一般", "偏耗電", "不評等"], "description": "照抄 App 分級"],
             "findings": ["type": "array", "items": ["type": "string"], "description": "重點發現，附上數字"],
             "tips": ["type": "array", "items": ["type": "string"], "description": "下次可以試的做法"],
             "caveat": ["type": "string", "description": "資料限制；沒有就留空字串"],

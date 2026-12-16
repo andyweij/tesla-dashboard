@@ -44,9 +44,35 @@ struct AnalysisTests {
 
         // Trips saved by earlier versions still load; temperatures are kept for new ones.
         var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(trip)) as! [String: Any]
-        for key in ["startTemp", "endTemp", "analysis"] { old[key] = nil }
+        for key in ["startTemp", "endTemp", "startInside", "endInside", "tempSetting", "climateOnSeconds",
+                    "climateKnownSeconds", "analysis"] { old[key] = nil }
         let loaded = try JSONDecoder().decode(Trip.self, from: JSONSerialization.data(withJSONObject: old))
         precondition(loaded.startTemp == nil && loaded.points.count == trip.points.count && trip.endTemp == 21.5)
+
+        precondition(loaded.climateShare == nil)
+        precondition(TripDigest.text(for: loaded, among: [], calendar: calendar).contains("空調：沒有紀錄"))
+
+        // Climate: share of driving time, waiting in P and unknown readings left out.
+        precondition(single.contains("車內溫度：27→24°C") && single.contains("約 100% 的時間開啟，駕駛側設定 23.5°C"))
+        var recorder = TripRecorder()
+        for second in 0...300 {
+            _ = recorder.ingest(.init(time: now.addingTimeInterval(Double(second)), gear: second <= 200 ? "D" : "P",
+                                      speed: 60, powerKW: 5, climateOn: second > 100 ? (second <= 150 || second > 200) : nil))
+        }
+        precondition(recorder.trip?.climateKnownSeconds == 100 && recorder.trip?.climateShare == 0.5)
+
+        // Rating: same limits as the dashboard, none when there is too little to go on.
+        precondition(single.contains("App 分級：省電") && week.contains("App 分級：省電"))
+        precondition(TripDigest.rating(150, km: 10, coverage: 1) == "一般" && TripDigest.rating(171, km: 10, coverage: 1) == "偏耗電")
+        precondition(TripDigest.rating(150, km: 2.9, coverage: 1).hasPrefix("不評等"))
+        precondition(TripDigest.rating(150, km: 10, coverage: 0.7).hasPrefix("不評等"))
+        precondition(TripDigest.rating(nil, km: 10, coverage: 1).hasPrefix("不評等"))
+
+        // Similar trips are compared separately, and only when there are enough of them.
+        precondition(!single.contains("相近的"))
+        let copies = (0..<3).map { _ in var copy = trip; copy.id = UUID(); return copy }
+        precondition(TripDigest.text(for: trip, among: copies, calendar: calendar).contains("相近的 3 趟"))
+        precondition(!TripDigest.isSimilar(store.trips[1], to: trip) && !TripDigest.isSimilar(empty, to: trip))
 
         // Request: key only in the header, nothing stored at Google.
         let request = try Gemini.request("摘要", model: .lite, key: "SECRET")

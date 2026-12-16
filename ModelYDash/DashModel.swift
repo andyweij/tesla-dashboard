@@ -174,9 +174,13 @@ final class DashModel: ObservableObject {
                     // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
                     // which would make fresh readings look stale.
                     sample.driveTime = Date()
+                    // Climate values that stopped updating must not count as still current.
+                    let climate = sample.display(at: Date())
                     trips.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
                                        powerKW: sample.powerKW, odometerKm: sample.odometerKm,
-                                       battery: sample.battery, outsideTemp: sample.outsideTemp))
+                                       battery: sample.battery, outsideTemp: climate.outsideTemp,
+                                       insideTemp: climate.insideTemp, climateOn: climate.climateOn,
+                                       tempSetting: climate.tempSetting))
                     liveJourney.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
                                              odometerKm: sample.odometerKm, navKm: sample.navKm,
                                              navMinutes: sample.navMinutes,
@@ -254,9 +258,14 @@ final class DashModel: ObservableObject {
         case .climate:
             guard data.hasClimateState else { return false }
             let c = data.climateState
-            guard let temp = DashSample.celsius(c.optionalOutsideTempCelsius != nil
-                                                ? Double(c.outsideTempCelsius) : nil) else { return false }
-            sample.outsideTemp = temp
+            let outside = DashSample.celsius(c.optionalOutsideTempCelsius != nil ? Double(c.outsideTempCelsius) : nil)
+            let inside = DashSample.celsius(c.optionalInsideTempCelsius != nil ? Double(c.insideTempCelsius) : nil)
+            guard outside != nil || inside != nil else { return false }
+            sample.outsideTemp = outside
+            sample.insideTemp = inside
+            sample.climateOn = c.optionalIsClimateOn != nil ? c.isClimateOn : nil
+            sample.tempSetting = DashSample.celsius(c.optionalDriverTempSetting != nil
+                                                    ? Double(c.driverTempSetting) : nil)
             sample.climateTime = Date()
         case .tires:
             guard data.hasTirePressureState else { return false }
@@ -385,7 +394,8 @@ final class DashModel: ObservableObject {
                                     battery: 72, driveTime: now, chargeTime: now,
                                     powerKW: DemoDrive.power(step),
                                     navMinutes: r.navMinutes, navKm: r.navKm, rangeKm: 341,
-                                    outsideTemp: 21.5, climateTime: now,
+                                    outsideTemp: 21.5, insideTemp: 24, climateOn: true,
+                                    tempSetting: 23.5, climateTime: now,
                                     tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),
                                     tireTime: now, odometerKm: r.odometerKm)
                 step = (step + 1) % DemoDrive.steps

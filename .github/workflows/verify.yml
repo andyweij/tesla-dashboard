@@ -1,7 +1,10 @@
 name: Verify
 
+# One run per pull request update, and one for what lands on main: macOS minutes count 10x on
+# private repos, so a plain `push` trigger would pay for every PR update twice.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

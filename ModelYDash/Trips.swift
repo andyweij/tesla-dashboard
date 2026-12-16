@@ -39,10 +39,24 @@ struct Trip: Codable, Equatable, Identifiable {
     /// Outside temperature (°C) at the first and last reading that had one; nil in older trips.
     var startTemp: Double?
     var endTemp: Double?
+    /// Cabin temperature (°C), same rule; nil in trips recorded before v0.6.0.
+    var startInside: Double?
+    var endInside: Double?
+    /// The driver's last temperature setting (°C).
+    var tempSetting: Double?
+    /// Driving seconds with the climate system on, out of the seconds where the car said on or off.
+    var climateOnSeconds: Double?
+    var climateKnownSeconds: Double?
     var analysis: TripAnalysis?
 
     var netKWh: Double { usedKWh - regenKWh }
     var duration: TimeInterval { end.timeIntervalSince(start) }
+
+    /// Share of the drive (0–1) with the climate system on; nil with less than a minute of readings.
+    var climateShare: Double? {
+        guard let known = climateKnownSeconds, known >= 60 else { return nil }
+        return (climateOnSeconds ?? 0) / known
+    }
 
     /// Average consumption; nil for very short distances where it would be meaningless.
     var whPerKm: Int? {
@@ -78,6 +92,9 @@ struct TripRecorder: Codable, Equatable {
         var odometerKm: Double?
         var battery: Int?
         var outsideTemp: Double? = nil
+        var insideTemp: Double? = nil
+        var climateOn: Bool? = nil
+        var tempSetting: Double? = nil
     }
 
     private(set) var trip: Trip?
@@ -99,7 +116,8 @@ struct TripRecorder: Codable, Equatable {
             guard moving else { return finished }
             trip = Trip(start: r.time, end: r.time, startBattery: r.battery, endBattery: r.battery,
                         points: [TripPoint(t: 0, km: 0, battery: r.battery, power: r.powerKW.map(Double.init))],
-                        startTemp: r.outsideTemp, endTemp: r.outsideTemp)
+                        startTemp: r.outsideTemp, endTemp: r.outsideTemp,
+                        startInside: r.insideTemp, endInside: r.insideTemp, tempSetting: r.tempSetting)
             lastTime = r.time
             lastOdometer = r.odometerKm
             lastPointTime = r.time
@@ -136,6 +154,15 @@ struct TripRecorder: Codable, Equatable {
         if let temp = r.outsideTemp {
             current.endTemp = temp
             if current.startTemp == nil { current.startTemp = temp }
+        }
+        if let temp = r.insideTemp {
+            current.endInside = temp
+            if current.startInside == nil { current.startInside = temp }
+        }
+        if let setting = r.tempSetting { current.tempSetting = setting }
+        if let on = r.climateOn, moving, dt > 0 && dt <= Self.maxStep {
+            current.climateKnownSeconds = (current.climateKnownSeconds ?? 0) + dt
+            if on { current.climateOnSeconds = (current.climateOnSeconds ?? 0) + dt }
         }
 
         if r.time.timeIntervalSince(lastPointTime ?? current.start) >= pointInterval {
