@@ -1,4 +1,4 @@
-# Model Y 唯讀藍牙儀表 v0.3.1（超速容許值、自訂台詞）
+# Model Y 唯讀藍牙儀表 v0.3.2（台詞一鍵加入數字）
 
 同一份 SwiftUI App，最低設定為 iOS 15，目標是讓 iPhone 7 或 iPhone 17 輪流直接連自己的 2026 Model Y；iPhone 7 和這一版實車配對尚未驗證。App 跑在前景，使用 Core Bluetooth，不走 Tesla Fleet API、沒有網路後端、遙測上傳、動作捷徑或控車介面。不是原車儀表的替代品。
 
@@ -7,6 +7,10 @@
 1. 在 Mac 解壓縮，使用仍能部署到 iOS 15 的 Xcode 開啟 **ModelYDash.xcodeproj**。Apple 列出 Xcode 26.6 可對 iOS 15 以上實機除錯；請同時確認 Mac 的系統版本相容。Xcode 會下載固定版 SwiftProtobuf（首次建置須上網）。
 2. 在目標 **ModelYDash → Signing & Capabilities** 選自己的 Team。若 Xcode 提示識別碼衝突，換成自己的唯一 Bundle ID。選擇接線的 iPhone 並按 Run。免費 Personal Team 的測試簽署會到期；依 Apple 說明通常 7 天後需重裝。也可先選模擬器，只驗證畫面，不能用來驗證這台車的 BLE。
 3. 打開右上設定齒輪，先按 **開啟示範資料**。黃字「示範資料」表示數字不是車況。按「停止」後數字應清空。支援橫向及直向。
+
+## v0.3.2：超速台詞一鍵加入數字
+
+- 自訂超速台詞的輸入框下方新增「＋時速」「＋速限」「＋超過」按鈕，點一下就在台詞最後加入對應的代號，不用自己打大括號。
 
 ## v0.3.1：超速容許值、自訂超速台詞
 

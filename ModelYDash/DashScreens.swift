@@ -765,7 +765,23 @@ struct SettingsScreen: View {
                                 .onChange(of: overLimitLine) { value in
                                     if value.count > 60 { overLimitLine = String(value.prefix(60)) }
                                 }
-                            Text("留空用預設「\(CameraAlert.overLimitText)」。可放入 {時速}、{速限}、{超過}，念的時候換成數字，例如「超速了，目前 {時速}，速限 {速限}」。")
+                            HStack(spacing: 8) {
+                                ForEach([("時速", "目前時速"), ("速限", "照相速限"), ("超過", "超過幾公里")], id: \.0) { token in
+                                    Button { insertToken(token.0) } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                                            Text(token.0).font(.subheadline.weight(.semibold))
+                                        }
+                                        .foregroundColor(Theme.accent)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 34)
+                                        .background(Theme.accent.opacity(0.12), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("加入\(token.1)")
+                                }
+                            }
+                            Text("留空用預設「\(CameraAlert.overLimitText)」。點上面的按鈕可在台詞最後加入時速、速限或超過幾公里，念的時候會換成數字，例如「超速了，目前 {時速}，速限 {速限}」念成「超速了，目前 82，速限 70」。")
                                 .font(.footnote).foregroundColor(Theme.secondary)
                             HStack(spacing: 10) {
                                 Button("試聽超速台詞") { cameras.voice.previewOverLimit() }
@@ -889,6 +905,13 @@ struct SettingsScreen: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("VIN 已鎖定，末四碼 \(String(vin.suffix(4)))")
         }
+    }
+
+    /// Appends a placeholder such as {時速} to the custom over-limit line.
+    private func insertToken(_ name: String) {
+        let token = "{\(name)}"
+        guard overLimitLine.count + token.count <= 60 else { return }
+        overLimitLine += token
     }
 
     private func saveVIN() {
