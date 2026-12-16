@@ -179,6 +179,10 @@ struct DashboardScreen: View {
     var trip: Trip? = nil
     /// km/h allowed above the camera's limit before speed turns red.
     var tolerance = CameraAlert.defaultTolerance
+    /// Progress on the navigation route, drawn as a scroll while there is one.
+    var journey = Journey()
+
+    private var travelling: Bool { journey.phase != .none }
 
     /// Current speed is above the camera's limit plus the tolerance (not judged for cameras with a
     /// doubtful position).
@@ -195,8 +199,17 @@ struct DashboardScreen: View {
                     PowerRing(s: s, size: ring, overLimit: overLimit)
                     VStack(spacing: 10) {
                         BatteryStrip(s: s)
-                        cameraSlot
-                        InfoTiles(s: s, trip: trip)
+                        if travelling {
+                            // No height for everything: a camera alert takes the place of the tiles.
+                            JourneyScroll(journey: journey, s: s, height: min(110, max(76, geo.size.height - 56 - 64 - 40)))
+                            ZStack {
+                                InfoTiles(s: s, trip: trip, showsRoute: false).opacity(camera == nil ? 1 : 0)
+                                if camera != nil { cameraSlot }
+                            }
+                        } else {
+                            cameraSlot
+                            InfoTiles(s: s, trip: trip)
+                        }
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: 460)
@@ -205,12 +218,16 @@ struct DashboardScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 // Battery 64 + camera 44 + tiles 74 + spacing.
-                let ring = max(180, min(geo.size.width, geo.size.height - 64 - 44 - 74 - 40))
+                // The scroll is lower on short phones, so the speed stays large.
+                let scroll: CGFloat = travelling ? (geo.size.height < 560 ? 84 : 106) : 0
+                let free = geo.size.height - 64 - 44 - 74 - 40 - (travelling ? scroll - 16 : 0)
+                let ring = max(travelling ? 160 : 180, min(geo.size.width, free))
                 VStack(spacing: 10) {
                     BatteryStrip(s: s)
                     cameraSlot
                     PowerRing(s: s, size: ring, overLimit: overLimit)
-                    InfoTiles(s: s, trip: trip)
+                    if travelling { JourneyScroll(journey: journey, s: s, height: scroll) }
+                    InfoTiles(s: s, trip: trip, showsRoute: !travelling)
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 10)
@@ -337,7 +354,7 @@ struct PowerRing: View {
                 Text(s.powerKW.map { String(abs($0)) } ?? "—").font(Theme.display(19)).foregroundColor(Theme.text)
                 Text("kW").font(.footnote).foregroundColor(Theme.secondary)
             }
-            .offset(y: radius * 0.86)
+            .offset(y: radius * (size < 230 ? 0.95 : 0.86))
         }
         .frame(width: size, height: size)
         .frame(maxWidth: .infinity)
@@ -375,14 +392,18 @@ struct PowerRing: View {
 }
 
 /// Three tiles under the speed: trip distance, trip average (Wh/km with a rough label) and outside
-/// temperature. While navigating, the first tile shows the time and distance left.
+/// temperature. On a route too short for the scroll, the first tile shows the time and distance left.
 struct InfoTiles: View {
     let s: DashSample
     let trip: Trip?
+    /// False while the scroll above already shows the time and distance left.
+    var showsRoute = true
+
+    private var route: Bool { showsRoute && (s.navMinutes != nil || s.navKm != nil) }
 
     var body: some View {
         HStack(spacing: 10) {
-            if s.navMinutes != nil || s.navKm != nil {
+            if route {
                 tile("導航剩餘", highlight: true) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         value(s.navMinutes.map(String.init) ?? "—", unit: "分")
@@ -394,7 +415,7 @@ struct InfoTiles: View {
             tile("本趟平均", note: DashSample.efficiency(trip?.whPerKm), noteColor: noteColor) {
                 value(trip?.whPerKm.map(String.init) ?? "—", unit: "Wh/km")
             }
-            if s.navMinutes == nil && s.navKm == nil {
+            if !route {
                 tile("車外溫度") { value(s.outsideTemp.map { String(format: "%.0f", $0) } ?? "—", unit: "°C") }
             }
         }
@@ -806,6 +827,8 @@ struct SettingsScreen: View {
                             .font(.footnote).foregroundColor(Theme.secondary)
                     }
                 }
+
+                section("Gemini 分析") { GeminiSettings() }
 
                 section("連線紀錄") {
                     ConnectionLogEntry(log: model.log)

@@ -11,6 +11,19 @@ struct TripPoint: Codable, Equatable {
     var power: Double?
 }
 
+/// What Gemini answered about a trip or a period; kept with the trip on this phone.
+struct TripAnalysis: Codable, Equatable {
+    var date: Date
+    var model: String
+    var headline: String
+    var status: String
+    var findings: [String]
+    var tips: [String]
+    var caveat: String
+    var inputTokens: Int?
+    var outputTokens: Int?
+}
+
 struct Trip: Codable, Equatable, Identifiable {
     var id = UUID()
     var start: Date
@@ -23,6 +36,10 @@ struct Trip: Codable, Equatable, Identifiable {
     var startBattery: Int?
     var endBattery: Int?
     var points: [TripPoint] = []
+    /// Outside temperature (°C) at the first and last reading that had one; nil in older trips.
+    var startTemp: Double?
+    var endTemp: Double?
+    var analysis: TripAnalysis?
 
     var netKWh: Double { usedKWh - regenKWh }
     var duration: TimeInterval { end.timeIntervalSince(start) }
@@ -60,6 +77,7 @@ struct TripRecorder: Codable, Equatable {
         var powerKW: Int?
         var odometerKm: Double?
         var battery: Int?
+        var outsideTemp: Double? = nil
     }
 
     private(set) var trip: Trip?
@@ -80,7 +98,8 @@ struct TripRecorder: Codable, Equatable {
         guard var current = trip else {
             guard moving else { return finished }
             trip = Trip(start: r.time, end: r.time, startBattery: r.battery, endBattery: r.battery,
-                        points: [TripPoint(t: 0, km: 0, battery: r.battery, power: r.powerKW.map(Double.init))])
+                        points: [TripPoint(t: 0, km: 0, battery: r.battery, power: r.powerKW.map(Double.init))],
+                        startTemp: r.outsideTemp, endTemp: r.outsideTemp)
             lastTime = r.time
             lastOdometer = r.odometerKm
             lastPointTime = r.time
@@ -112,6 +131,11 @@ struct TripRecorder: Codable, Equatable {
         if let battery = r.battery {
             current.endBattery = battery
             if current.startBattery == nil { current.startBattery = battery }
+        }
+
+        if let temp = r.outsideTemp {
+            current.endTemp = temp
+            if current.startTemp == nil { current.startTemp = temp }
         }
 
         if r.time.timeIntervalSince(lastPointTime ?? current.start) >= pointInterval {

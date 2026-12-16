@@ -1,7 +1,8 @@
 import Foundation
 import Combine
 
-/// Finished trips plus the one being recorded, saved in a file on this phone only (never uploaded).
+/// Finished trips plus the one being recorded, saved in a file on this phone only. Nothing
+/// here is uploaded; the owner can send a text summary to Gemini (see TripDigest).
 /// Trips older than the chosen number of days are deleted automatically.
 @MainActor
 final class TripStore: ObservableObject {
@@ -21,6 +22,14 @@ final class TripStore: ObservableObject {
         }
     }
 
+    /// Latest analysis of several trips together, and the days it covered.
+    @Published private(set) var overview: Overview?
+
+    struct Overview: Codable, Equatable {
+        var days: Int
+        var analysis: TripAnalysis
+    }
+
     private var recorder = TripRecorder()
     private let file: URL?
     private let defaults: UserDefaults
@@ -29,6 +38,7 @@ final class TripStore: ObservableObject {
     private struct Saved: Codable {
         var trips: [Trip]
         var recorder: TripRecorder
+        var overview: Overview?
     }
 
     /// `file` nil keeps everything in memory (demo data and tests).
@@ -41,6 +51,7 @@ final class TripStore: ObservableObject {
            let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             trips = saved.trips
             recorder = saved.recorder
+            overview = saved.overview
         }
         if let done = recorder.expire(at: now) { trips.append(done) }
         current = recorder.trip
@@ -69,20 +80,33 @@ final class TripStore: ObservableObject {
         save()
     }
 
+    func attach(_ analysis: TripAnalysis, to id: Trip.ID) {
+        guard let i = trips.firstIndex(where: { $0.id == id }) else { return }
+        trips[i].analysis = analysis
+        save()
+    }
+
+    func setOverview(_ analysis: TripAnalysis?, days: Int) {
+        overview = analysis.map { Overview(days: days, analysis: $0) }
+        save()
+    }
+
     func clear() {
         trips = []
+        overview = nil
         save()
     }
 
     func prune(at now: Date = Date()) {
         let cutoff = now.addingTimeInterval(-Double(keepDays) * 86_400)
         trips.removeAll { $0.end < cutoff }
+        if let made = overview?.analysis.date, made < cutoff { overview = nil }
         if trips.count > Self.limit { trips.removeFirst(trips.count - Self.limit) }
     }
 
     private func save(at now: Date = Date()) {
         lastSave = now
-        guard let file, let data = try? JSONEncoder().encode(Saved(trips: trips, recorder: recorder)) else { return }
+        guard let file, let data = try? JSONEncoder().encode(Saved(trips: trips, recorder: recorder, overview: overview)) else { return }
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -101,7 +125,7 @@ final class TripStore: ObservableObject {
                 odometer += Double(v) / 3600
                 let used = Int(Double(second) / Double(minutes * 60) * Double(minutes) * cruise / 600)
                 store.ingest(.init(time: start.addingTimeInterval(Double(second)), gear: "D", speed: v,
-                                   powerKW: power, odometerKm: odometer, battery: battery - used))
+                                   powerKW: power, odometerKm: odometer, battery: battery - used, outsideTemp: 21.5))
             }
             if !keepGoing {
                 let end = start.addingTimeInterval(Double(minutes * 60))

@@ -17,6 +17,16 @@ final class DashModel: ObservableObject {
     let trips = TripStore()
     private(set) lazy var demoTrips = TripStore.demo()
     private var connectedSince: Date?
+    /// Progress on the car's navigation route. Survives reconnects; demo mode has its own.
+    private var liveJourney = Journey()
+    private var demoJourney = Journey()
+    var journey: Journey {
+        switch state {
+        case .demo: return demoJourney
+        case .live, .connecting: return liveJourney
+        default: return Journey()
+        }
+    }
 
     var busy: Bool { [.pairing, .connecting, .live, .demo].contains(state) }
 
@@ -166,7 +176,12 @@ final class DashModel: ObservableObject {
                     sample.driveTime = Date()
                     trips.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
                                        powerKW: sample.powerKW, odometerKm: sample.odometerKm,
-                                       battery: sample.battery))
+                                       battery: sample.battery, outsideTemp: sample.outsideTemp))
+                    liveJourney.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
+                                             odometerKm: sample.odometerKm, navKm: sample.navKm,
+                                             navMinutes: sample.navMinutes,
+                                             destination: d.optionalActiveRouteDestination != nil
+                                                ? d.activeRouteDestination : nil))
                 } else {
                     sample.speed = nil
                     sample.gear = nil
@@ -350,21 +365,58 @@ final class DashModel: ObservableObject {
         state = .demo
         message = "示範資料 · 未連車"
         let id = generation
+        // "uiJourney" (0–1) can be passed as a launch argument to start part-way (automated screenshots).
+        let skipped = Int(UserDefaults.standard.double(forKey: "uiJourney") * Double(DemoDrive.drivingSteps))
+        demoJourney = Journey()
+        if skipped > 0 {
+            for step in 0..<(DemoDrive.parkedSteps + skipped) {
+                let time = Date().addingTimeInterval(Double(step - DemoDrive.parkedSteps - skipped))
+                demoJourney.ingest(DemoDrive.reading(step, at: time))
+            }
+        }
         job = Task { [weak self] in
-            var index = 0
+            var step = skipped > 0 ? DemoDrive.parkedSteps + skipped : 0
             while let self, !Task.isCancelled, generation == id {
                 let now = Date()
-                let speeds = [0, 0, 18, 32, 49, 55, 40, 22, 0]
-                sample = DashSample(speed: speeds[index], gear: index == 0 ? "P" : "D",
+                if step == 0 { demoJourney = Journey() }
+                let r = DemoDrive.reading(step, at: now)
+                demoJourney.ingest(r)
+                sample = DashSample(speed: r.speed, gear: r.gear,
                                     battery: 72, driveTime: now, chargeTime: now,
-                                    powerKW: [0, 0, 38, 22, 15, 9, -12, -18, 0][index],
-                                    navMinutes: 14, navKm: 9.6, rangeKm: 341,
+                                    powerKW: DemoDrive.power(step),
+                                    navMinutes: r.navMinutes, navKm: r.navKm, rangeKm: 341,
                                     outsideTemp: 21.5, climateTime: now,
                                     tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),
-                                    tireTime: now, odometerKm: 12_345.6)
-                index = (index + 1) % speeds.count
+                                    tireTime: now, odometerKm: r.odometerKm)
+                step = (step + 1) % DemoDrive.steps
                 do { try await Task.sleep(nanoseconds: 950_000_000) } catch { break }
             }
         }
+    }
+}
+
+/// Sample drive for demo mode, about a minute long and repeating: set off, drive with stops, arrive.
+private enum DemoDrive {
+    static let parkedSteps = 4, drivingSteps = 45, arrivedSteps = 10
+    static var steps: Int { parkedSteps + drivingSteps + arrivedSteps }
+    private static let km = 9.6
+    private static let speeds = [0, 18, 32, 49, 55, 52, 40, 22, 0]
+    private static let powers = [0, 38, 22, 15, 9, 6, -12, -18, 0]
+
+    private static func driving(_ step: Int) -> Int? {
+        (parkedSteps..<parkedSteps + drivingSteps).contains(step) ? step - parkedSteps : nil
+    }
+
+    static func power(_ step: Int) -> Int { driving(step).map { powers[$0 % powers.count] } ?? 0 }
+
+    static func reading(_ step: Int, at time: Date) -> Journey.Reading {
+        let i = driving(step)
+        // Distance follows the speed, so the figure stands still at the stops.
+        let total = speeds.reduce(0, +) * drivingSteps / speeds.count
+        let sofar = (0..<min(max(step - parkedSteps + 1, 0), drivingSteps)).reduce(0) { $0 + speeds[$1 % speeds.count] }
+        let done = Double(sofar) / Double(total)
+        return .init(time: time, gear: i == nil ? "P" : "D", speed: i.map { speeds[$0 % speeds.count] } ?? 0,
+                     odometerKm: 12_345.6 + km * done, navKm: km * (1 - done),
+                     navMinutes: Int((14 * (1 - done)).rounded(.up)), destination: "demo")
     }
 }

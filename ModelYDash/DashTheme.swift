@@ -13,6 +13,10 @@ enum Theme {
     static let warning = Color(light: 0xB7791F, dark: 0xE3A857)
     static let alert = Color(light: 0xC2402F, dark: 0xEE6B57)
 
+    /// Ink-painting scroll on the dashboard: paper, and the ink drawn on it.
+    static let paper = Color(light: 0xF8F4E8, dark: 0x2A2927)
+    static let ink = Color(light: 0x282624, dark: 0xD9D1BC)
+
     /// Large readings: a quiet serif with fixed-width digits.
     static func display(_ size: CGFloat) -> Font {
         .system(size: size, weight: .regular, design: .serif).monospacedDigit()

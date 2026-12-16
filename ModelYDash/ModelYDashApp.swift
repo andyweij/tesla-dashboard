@@ -208,11 +208,13 @@ struct DashboardView: View {
                                         camera: model.state == .demo ? CameraMonitor.demoAlert : cameras.alert,
                                         gpsSpeed: cameras.gpsSpeed,
                                         trip: model.state == .demo ? model.demoTrips.current : model.trips.current,
-                                        tolerance: tolerance)
+                                        tolerance: tolerance,
+                                        journey: model.journey)
                     } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
                     } else {
-                        TripsScreen(store: model.state == .demo ? model.demoTrips : model.trips, wide: wide)
+                        TripsScreen(store: model.state == .demo ? model.demoTrips : model.trips, wide: wide,
+                                    driving: model.state == .live && shown.gear != nil && shown.gear != "P")
                     }
                 }
             }
