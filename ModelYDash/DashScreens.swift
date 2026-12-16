@@ -828,6 +828,8 @@ struct SettingsScreen: View {
                     }
                 }
 
+                section("Gemini 分析") { GeminiSettings() }
+
                 section("連線紀錄") {
                     ConnectionLogEntry(log: model.log)
                 }

@@ -5,7 +5,11 @@ import SwiftUI
 struct TripsScreen: View {
     @ObservedObject var store: TripStore
     let wide: Bool
+    /// The car is in D, R or N: analysis waits until it is parked.
+    var driving = false
     @State private var selected: Trip?
+    @State private var draft: AnalysisDraft?
+    @State private var overviewDays = 7
     @State private var confirmClear = false
 
     var body: some View {
@@ -30,6 +34,7 @@ struct TripsScreen: View {
                 }
 
                 if !store.trips.isEmpty {
+                    overviewCard
                     Caption("過去行程").padding(.top, 8)
                     ForEach(store.trips.reversed()) { trip in
                         Button { selected = trip } label: { TripRow(trip: trip) }
@@ -51,7 +56,7 @@ struct TripsScreen: View {
                         Button("清除全部行程") { confirmClear = true }
                             .buttonStyle(PillButtonStyle(prominent: false))
                     }
-                    Text("只在 App 連線讀車況時記錄，App 在背景時不記錄耗電。里程用車機總里程計算，耗電用即時功率 × 時間累加（整數 kW），電量只有整數 %，數字僅供參考。行程只存在這支手機。")
+                    Text("只在 App 連線讀車況時記錄，沒有讀數的時段不計耗電。里程用車機總里程計算，耗電用即時功率 × 時間累加（整數 kW），電量只有整數 %，數字僅供參考。行程只存在這支手機；只有你在 Gemini 分析按「送出」時，才會傳出預覽中的摘要。")
                         .font(.footnote).foregroundColor(Theme.secondary)
                 }
                 .padding(.top, 16)
@@ -59,12 +64,48 @@ struct TripsScreen: View {
             .padding(.top, 18)
         }
         .sheet(item: $selected) { trip in
-            TripDetailView(trip: trip) { store.delete(trip); selected = nil }
+            TripDetailView(store: store, trip: trip, driving: driving) { store.delete(trip); selected = nil }
         }
+        .sheet(item: $draft) { AnalysisSheet(draft: $0, driving: driving) }
         .confirmationDialog("清除全部行程？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { store.clear() }
             Button("取消", role: .cancel) {}
         }
+    }
+
+    /// Several trips together, over the chosen number of days.
+    private var overviewCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Caption("Gemini 整體分析")
+                Spacer()
+                Picker("期間", selection: $overviewDays) {
+                    Text("7 天").tag(7)
+                    Text("30 天").tag(30)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 150)
+            }
+            if let overview = store.overview {
+                Text("最近 \(overview.days) 天").font(.caption).foregroundColor(Theme.secondary)
+                AnalysisResult(analysis: overview.analysis)
+            }
+            // Cheap check here (this redraws four times a second); the text is made on tap.
+            let usable = TripDigest.hasTrips(days: overviewDays, trips: store.trips)
+            Button(store.overview == nil ? "分析最近 \(overviewDays) 天" : "重新分析最近 \(overviewDays) 天") {
+                let days = overviewDays
+                guard let text = TripDigest.text(forDays: days, trips: store.trips) else { return }
+                draft = AnalysisDraft(title: "最近 \(days) 天", text: text) { store.setOverview($0, days: days) }
+            }
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .disabled(!usable || driving)
+            if driving {
+                Text("停在 P 檔才能分析。").font(.footnote).foregroundColor(Theme.secondary)
+            } else if !usable {
+                Text("這段期間沒有可分析的行程。").font(.footnote).foregroundColor(Theme.secondary)
+            }
+        }
+        .card()
     }
 }
 
@@ -252,8 +293,13 @@ struct LineChart: View {
 }
 
 struct TripDetailView: View {
+    @ObservedObject var store: TripStore
     let trip: Trip
+    let driving: Bool
     let delete: () -> Void
+    @State private var draft: AnalysisDraft?
+    /// Read from the store: `trip` is the copy from when the sheet opened.
+    private var analysis: TripAnalysis? { store.trips.first { $0.id == trip.id }?.analysis }
     @Environment(\.presentationMode) private var presentation
     @State private var confirmDelete = false
 
@@ -266,6 +312,22 @@ struct TripDetailView: View {
                         Text("\(TripFormat.day.string(from: trip.start)) – \(Self.time.string(from: trip.end))")
                             .font(.subheadline).foregroundColor(Theme.secondary)
                         TripStats(trip: trip).card()
+                        VStack(alignment: .leading, spacing: 12) {
+                            Caption("Gemini 分析")
+                            if let analysis { AnalysisResult(analysis: analysis) }
+                            Button(analysis == nil ? "分析這趟" : "重新分析") {
+                                draft = AnalysisDraft(title: "分析這趟",
+                                                      text: TripDigest.text(for: trip, among: store.trips)) {
+                                    store.attach($0, to: trip.id)
+                                }
+                            }
+                            .buttonStyle(PillButtonStyle(prominent: analysis == nil))
+                            .disabled(driving)
+                            if driving {
+                                Text("停在 P 檔才能分析。").font(.footnote).foregroundColor(Theme.secondary)
+                            }
+                        }
+                        .card()
                         TripCharts(trip: trip, wide: false).card()
                         Button("刪除這趟行程") { confirmDelete = true }
                             .buttonStyle(PillButtonStyle(prominent: false))
@@ -286,6 +348,7 @@ struct TripDetailView: View {
             }
         }
         .navigationViewStyle(.stack)
+        .sheet(item: $draft) { AnalysisSheet(draft: $0, driving: driving) }
     }
 
     private static let time: DateFormatter = {

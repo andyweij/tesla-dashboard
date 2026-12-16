@@ -176,7 +176,7 @@ final class DashModel: ObservableObject {
                     sample.driveTime = Date()
                     trips.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
                                        powerKW: sample.powerKW, odometerKm: sample.odometerKm,
-                                       battery: sample.battery))
+                                       battery: sample.battery, outsideTemp: sample.outsideTemp))
                     liveJourney.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
                                              odometerKm: sample.odometerKm, navKm: sample.navKm,
                                              navMinutes: sample.navMinutes,
