@@ -97,7 +97,7 @@ final class TripStore: ObservableObject {
                 let speed = second < 20 ? second * 2 : Int(cruise * (0.55 + 0.45 * wave))
                 let stopped = Int(phase) % 7 == 6
                 let v = stopped ? 0 : speed
-                let power = stopped ? 0 : (wave > 0.85 ? -18 : Int(Double(v) * 0.22 + 4 + 30 * (wave - 0.5)))
+                let power = stopped ? 1 : (wave > 0.9 ? -12 : Int(Double(v) * 0.15 + 3 + 12 * (wave - 0.5)))
                 odometer += Double(v) / 3600
                 let used = Int(Double(second) / Double(minutes * 60) * Double(minutes) * cruise / 600)
                 store.ingest(.init(time: start.addingTimeInterval(Double(second)), gear: "D", speed: v,
