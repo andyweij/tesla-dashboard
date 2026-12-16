@@ -1,10 +1,7 @@
 name: Screenshots
 
+# Manual only (Actions tab › Screenshots › Run workflow): macOS minutes count 10x on private repos.
 on:
-  push:
-    paths:
-      - "ModelYDash/**"
-      - ".github/workflows/screenshots.yml"
   workflow_dispatch:
 
 concurrency:
