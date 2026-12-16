@@ -125,7 +125,8 @@ final class TripStore: ObservableObject {
                 odometer += Double(v) / 3600
                 let used = Int(Double(second) / Double(minutes * 60) * Double(minutes) * cruise / 600)
                 store.ingest(.init(time: start.addingTimeInterval(Double(second)), gear: "D", speed: v,
-                                   powerKW: power, odometerKm: odometer, battery: battery - used, outsideTemp: 21.5))
+                                   powerKW: power, odometerKm: odometer, battery: battery - used, outsideTemp: 21.5,
+                                   insideTemp: max(24, 27 - Double(second) / 120), climateOn: true, tempSetting: 23.5))
             }
             if !keepGoing {
                 let end = start.addingTimeInterval(Double(minutes * 60))

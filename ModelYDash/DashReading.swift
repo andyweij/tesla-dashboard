@@ -14,6 +14,11 @@ struct DashSample {
     var rangeKm: Int?
     // Separate, slower requests.
     var outsideTemp: Double?
+    // Same climate reply as the outside temperature.
+    var insideTemp: Double?
+    var climateOn: Bool?
+    /// The driver's temperature setting, °C.
+    var tempSetting: Double?
     var climateTime: Date?
     var tires: TirePressure?
     var tireTime: Date?
@@ -99,6 +104,7 @@ struct DashSample {
         }
         if !isFresh(climateTime, at: now, seconds: Self.climateFresh) {
             shown.outsideTemp = nil; shown.climateTime = nil
+            shown.insideTemp = nil; shown.climateOn = nil; shown.tempSetting = nil
         }
         if !isFresh(tireTime, at: now, seconds: Self.tireFresh) {
             shown.tires = nil; shown.tireTime = nil
