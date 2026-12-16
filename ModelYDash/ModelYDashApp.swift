@@ -87,6 +87,8 @@ struct DashboardView: View {
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage("cameraAlerts") private var cameraAlerts = false
     @AppStorage("cameraVoice") private var cameraVoice = false
+    @AppStorage("overLimitTolerance") private var tolerance = CameraAlert.defaultTolerance
+    @AppStorage("overLimitLine") private var overLimitLine = ""
     @AppStorage("carName") private var carName = "Model Y"
     @AppStorage("localDashboardVIN") private var vin = ""
     @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
@@ -117,9 +119,13 @@ struct DashboardView: View {
             if UserDefaults.standard.bool(forKey: "uiDemo") { model.demo() }
             cameras.carSpeed = { [model] in model.sample.display(at: Date()).speed }
             cameras.voice.enabled = cameraVoice
+            cameras.voice.tolerance = tolerance
+            cameras.voice.overLimitTemplate = overLimitLine
             updateBackground()
         }
         .onChange(of: cameraVoice) { cameras.voice.enabled = $0 }
+        .onChange(of: tolerance) { cameras.voice.tolerance = $0 }
+        .onChange(of: overLimitLine) { cameras.voice.overLimitTemplate = $0 }
         .onChange(of: cameraAlerts) { _ in
             updateBackground()
             updateScreenLock(phase: phase)
@@ -182,6 +188,7 @@ struct DashboardView: View {
         if tab == .settings {
             SettingsScreen(model: model, vin: $vin, orientation: $orientation,
                            cameras: cameras, cameraAlerts: $cameraAlerts, cameraVoice: $cameraVoice,
+                           tolerance: $tolerance, overLimitLine: $overLimitLine,
                            carName: $carName, backgroundReading: $backgroundReading,
                            lowPower: lowPower, locationDenied: keeper.denied) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { tab = .dash }
@@ -200,7 +207,8 @@ struct DashboardView: View {
                         DashboardScreen(s: shown, wide: wide, size: size,
                                         camera: model.state == .demo ? CameraMonitor.demoAlert : cameras.alert,
                                         gpsSpeed: cameras.gpsSpeed,
-                                        trip: model.state == .demo ? model.demoTrips.current : model.trips.current)
+                                        trip: model.state == .demo ? model.demoTrips.current : model.trips.current,
+                                        tolerance: tolerance)
                     } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
                     } else {

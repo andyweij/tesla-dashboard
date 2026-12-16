@@ -10,6 +10,11 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
         didSet { if !enabled { stop() } }
     }
 
+    /// km/h above the camera's limit before the over-limit line is spoken.
+    var tolerance = CameraAlert.defaultTolerance
+    /// Custom over-limit line (empty: the default "已超速，請減速").
+    var overLimitTemplate = ""
+
     private let synthesizer = AVSpeechSynthesizer()
     private var announced: Int?
     private var warned: Int?
@@ -35,14 +40,24 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
             warned = nil
             say(alert.spokenText)
         }
-        if warned != alert.index, alert.isOverLimit(speed: speed) {
+        if warned != alert.index, alert.isOverLimit(speed: speed, tolerance: tolerance) {
             warned = alert.index
-            say(CameraAlert.overLimitText)
+            say(alert.overLimitText(template: overLimitTemplate, speed: speed))
         }
     }
 
     func preview() {
         say("前方約 500 公尺，測速照相，速限 70")
+    }
+
+    /// Speaks the over-limit line as if driving 82 km/h past a 70 km/h camera.
+    func previewOverLimit() {
+        let sample = CameraAlert(
+            index: -2,
+            camera: SpeedCamera(lat: 0, lon: 0, limit: 70, kind: .speed, headings: [], highway: false,
+                                suspect: false, coarse: false, address: ""),
+            distance: 200)
+        say(sample.overLimitText(template: overLimitTemplate, speed: 82))
     }
 
     func stop() {

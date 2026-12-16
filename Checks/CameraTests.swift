@@ -90,6 +90,14 @@ struct CameraTests {
         check(spoken.spokenText == "前方約 500 公尺，測速照相，速限 70", "spoken text")
         let close = CameraAlert(index: 0, camera: camera(north: 0, limit: nil, kind: .redLight), distance: 30)
         check(close.spokenText == "前方約 100 公尺，路口照相", "spoken text, no limit, minimum distance")
+        check(spoken.isOverLimit(speed: 80, tolerance: 9) && !spoken.isOverLimit(speed: 79, tolerance: 9)
+              && !spoken.isOverLimit(speed: 79.4, tolerance: 9) && spoken.isOverLimit(speed: 71, tolerance: -3),
+              "over limit with tolerance")
+        check(CameraAlert.defaultTolerance == 9, "default tolerance")
+        check(spoken.overLimitText(template: "  ", speed: 85) == CameraAlert.overLimitText, "empty line uses default")
+        check(spoken.overLimitText(template: "超速了，目前 {時速}，速限 {速限}，超過 {超過}", speed: 84.6)
+              == "超速了，目前 85，速限 70，超過 15", "custom over-limit line")
+        check(close.overLimitText(template: "速限{速限}", speed: nil) == "速限", "custom line without limit")
         check(spoken.isOverLimit(speed: 71) && !spoken.isOverLimit(speed: 70) && !spoken.isOverLimit(speed: nil),
               "over-limit judgement")
         let doubtful = SpeedCamera(lat: 25, lon: 121.5, limit: 50, kind: .section, headings: [], highway: false,

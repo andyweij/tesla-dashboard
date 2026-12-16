@@ -212,9 +212,26 @@ struct CameraAlertEngine {
 
 extension CameraAlert {
     /// Over this camera's limit. Cameras with a doubtful position are never judged.
-    func isOverLimit(speed: Double?) -> Bool {
+    /// Over the camera's limit plus `tolerance` km/h (e.g. limit 60, tolerance 9: from 70 km/h).
+    func isOverLimit(speed: Double?, tolerance: Int = 0) -> Bool {
         guard !camera.suspect, let limit = camera.limit, let speed else { return false }
-        return speed > Double(limit)
+        // Compare the speed as shown (whole km/h), so 69.4 on a 60 + 9 road does not count.
+        return speed.rounded() > Double(limit + max(0, tolerance))
+    }
+
+    static let defaultTolerance = 9
+
+    /// Spoken when over the limit. A custom line may use {時速} (current speed), {速限} and
+    /// {超過} (km/h above the limit); an empty line uses the default.
+    func overLimitText(template: String, speed: Double?) -> String {
+        let line = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return Self.overLimitText }
+        let current = speed.map { Int($0.rounded()) }
+        let over = current.flatMap { now in camera.limit.map { max(0, now - $0) } }
+        return line
+            .replacingOccurrences(of: "{時速}", with: current.map(String.init) ?? "")
+            .replacingOccurrences(of: "{速限}", with: camera.limit.map(String.init) ?? "")
+            .replacingOccurrences(of: "{超過}", with: over.map(String.init) ?? "")
     }
 
     /// Kind of camera, as shown and spoken.

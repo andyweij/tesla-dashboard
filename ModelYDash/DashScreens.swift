@@ -177,10 +177,13 @@ struct DashboardScreen: View {
     var gpsSpeed: Double? = nil
     /// Trip being recorded, for the distance and average tiles.
     var trip: Trip? = nil
+    /// km/h allowed above the camera's limit before speed turns red.
+    var tolerance = CameraAlert.defaultTolerance
 
-    /// Current speed is above the camera's limit (not judged for cameras with a doubtful position).
+    /// Current speed is above the camera's limit plus the tolerance (not judged for cameras with a
+    /// doubtful position).
     private var overLimit: Bool {
-        camera?.isOverLimit(speed: s.speed.map(Double.init) ?? gpsSpeed) ?? false
+        camera?.isOverLimit(speed: s.speed.map(Double.init) ?? gpsSpeed, tolerance: tolerance) ?? false
     }
 
     var body: some View {
@@ -649,6 +652,8 @@ struct SettingsScreen: View {
     @ObservedObject var cameras: CameraMonitor
     @Binding var cameraAlerts: Bool
     @Binding var cameraVoice: Bool
+    @Binding var tolerance: Int
+    @Binding var overLimitLine: String
     @Binding var carName: String
     @Binding var backgroundReading: Bool
     let lowPower: Bool
@@ -737,9 +742,40 @@ struct SettingsScreen: View {
                     }
                     .tint(Theme.accent)
                     .disabled(!cameraAlerts)
+                    Stepper(value: $tolerance, in: 0...20) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("超速容許值 +\(tolerance) km/h").font(Theme.body).foregroundColor(Theme.text)
+                            Text("例：速限 60 時，超過 \(60 + tolerance) 才算超速（時速變紅、語音提醒）")
+                                .font(.footnote).foregroundColor(Theme.secondary)
+                        }
+                    }
+                    .disabled(!cameraAlerts)
                     if cameraAlerts && cameraVoice {
                         Button("試聽語音") { cameras.voice.preview() }
                             .buttonStyle(PillButtonStyle(prominent: false))
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("超速時念的台詞").font(Theme.body).foregroundColor(Theme.text)
+                            TextField(CameraAlert.overLimitText, text: $overLimitLine)
+                                .foregroundColor(Theme.text)
+                                .padding(.horizontal, 16)
+                                .frame(height: 50)
+                                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Theme.hairline, lineWidth: 0.5))
+                                .onChange(of: overLimitLine) { value in
+                                    if value.count > 60 { overLimitLine = String(value.prefix(60)) }
+                                }
+                            Text("留空用預設「\(CameraAlert.overLimitText)」。可放入 {時速}、{速限}、{超過}，念的時候換成數字，例如「超速了，目前 {時速}，速限 {速限}」。")
+                                .font(.footnote).foregroundColor(Theme.secondary)
+                            HStack(spacing: 10) {
+                                Button("試聽超速台詞") { cameras.voice.previewOverLimit() }
+                                    .buttonStyle(PillButtonStyle(prominent: false))
+                                if !overLimitLine.isEmpty {
+                                    Button("恢復預設") { overLimitLine = "" }
+                                        .buttonStyle(PillButtonStyle(prominent: false))
+                                }
+                            }
+                        }
                         Text(CameraVoice.voiceDescription)
                             .font(.footnote).foregroundColor(Theme.secondary)
                     }
@@ -747,7 +783,7 @@ struct SettingsScreen: View {
                         Button("開啟 iPhone 設定") { UIApplication.shared.open(url) }
                             .buttonStyle(PillButtonStyle(prominent: false))
                     }
-                    Text("只提醒固定式測速照相（不含移動式與臨檢）。位置只在手機上計算，不會上傳。語音會在新的測速點出現時唸一次，超速時再提醒一次；播放時會暫時降低音樂音量，手機連著車上藍牙音響時從車上喇叭播出，靜音模式下仍會播放。")
+                    Text("只提醒固定式測速照相（不含移動式與臨檢）。速限來自警政署資料中該照相點的速限，容許值只是提醒門檻，各地實際執法標準不同。位置只在手機上計算，不會上傳。語音會在新的測速點出現時唸一次，超速時再提醒一次；播放時會暫時降低音樂音量，手機連著車上藍牙音響時從車上喇叭播出，靜音模式下仍會播放。")
                         .font(.footnote).foregroundColor(Theme.secondary)
                     if let db = cameras.database {
                         Text("資料來源：內政部警政署「測速執法設置點」，\(db.cameras.count) 筆，資料日期 \(db.date)。\(db.license)。")
