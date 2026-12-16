@@ -114,6 +114,7 @@ struct DashHeader: View {
     /// Opens Settings, where the name is edited.
     let editName: () -> Void
     @Binding var orientation: OrientationChoice
+    let wide: Bool
     let stale: Bool
     let connect: () -> Void
     let stop: () -> Void
@@ -143,19 +144,7 @@ struct DashHeader: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("點一下到設定修改名稱")
                 Spacer()
-                Button { orientation = orientation.next } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: orientation.symbol).font(.system(size: 13, weight: .semibold))
-                        Text(orientation.label).font(.footnote.weight(.medium))
-                    }
-                    .foregroundColor(Theme.text)
-                    .padding(.horizontal, 12)
-                    .frame(height: 38)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glass(in: Capsule(), interactive: true)
-                .accessibilityLabel("畫面方向：\(orientation.label)，點一下切換")
+                RotateButton(orientation: $orientation, wide: wide)
                 Button(action: model.busy ? stop : connect) {
                     Text(model.busy ? "停止" : "連線")
                         .font(.subheadline.weight(.semibold))
@@ -186,6 +175,8 @@ struct DashboardScreen: View {
     var camera: CameraAlert? = nil
     /// GPS speed (km/h), used for the over-limit check when the car's speed is not shown.
     var gpsSpeed: Double? = nil
+    /// Trip being recorded, for the distance and average tiles.
+    var trip: Trip? = nil
 
     /// Current speed is above the camera's limit (not judged for cameras with a doubtful position).
     private var overLimit: Bool {
@@ -193,48 +184,39 @@ struct DashboardScreen: View {
     }
 
     var body: some View {
-        if wide {
-            HStack(spacing: 36) {
-                speed(min(size.height * 0.42, 170))
-                VStack(alignment: .leading, spacing: 22) {
-                    cameraSlot
-                    gears
-                    power
-                    navigation
+        GeometryReader { geo in
+            if wide {
+                // Left: power ring with speed. Right, under the connect button: battery, camera, tiles.
+                let ring = min(geo.size.height - 6, geo.size.width * 0.42)
+                HStack(alignment: .center, spacing: 24) {
+                    PowerRing(s: s, size: ring, overLimit: overLimit)
+                    VStack(spacing: 10) {
+                        BatteryStrip(s: s)
+                        cameraSlot
+                        InfoTiles(s: s, trip: trip)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: 460)
                 }
-                .frame(maxWidth: 340)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                // Battery 64 + camera 44 + tiles 74 + spacing.
+                let ring = max(180, min(geo.size.width, geo.size.height - 64 - 44 - 74 - 40))
+                VStack(spacing: 10) {
+                    BatteryStrip(s: s)
+                    cameraSlot
+                    PowerRing(s: s, size: ring, overLimit: overLimit)
+                    InfoTiles(s: s, trip: trip)
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 10)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: 30) {
-                Spacer(minLength: 0)
-                cameraSlot
-                speed(min(size.width * 0.42, 190))
-                gears
-                power
-                navigation
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity)
         }
     }
 
-    private func speed(_ fontSize: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Text(s.speed.map { String($0) } ?? "—")
-                .font(Theme.display(fontSize))
-                .foregroundColor(overLimit ? Theme.alert : Theme.text)
-                .animation(.easeInOut(duration: 0.25), value: overLimit)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Text("km/h").font(.system(.callout, design: .serif)).foregroundColor(Theme.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(s.speed.map { "車速 \($0) 公里每小時" } ?? "沒有即時車速")
-    }
-
-    /// Fixed-height slot so the speed does not jump when an alert appears.
+    /// Fixed-height slot so the layout does not jump when an alert appears.
     private var cameraSlot: some View {
         ZStack {
             if let camera {
@@ -246,59 +228,250 @@ struct DashboardScreen: View {
         .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
         .animation(.easeInOut(duration: 0.25), value: camera?.index)
     }
+}
+
+/// Battery %, bar and estimated range, right under the connect button.
+struct BatteryStrip: View {
+    let s: DashSample
+
+    private var color: Color {
+        guard let battery = s.battery else { return Theme.hairline }
+        if battery < 10 { return Theme.alert }
+        if battery < 20 { return Theme.warning }
+        return Theme.regen
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(s.battery.map(String.init) ?? "—").font(Theme.display(30)).foregroundColor(Theme.text)
+                Text("%").font(Theme.display(16)).foregroundColor(Theme.secondary)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.hairline)
+                    Capsule().fill(color)
+                        .frame(width: geo.size.width * CGFloat(min(max(s.battery ?? 0, 0), 100)) / 100)
+                }
+            }
+            .frame(height: 8)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text("續航").font(.footnote).foregroundColor(Theme.secondary)
+                Text(s.rangeKm.map(String.init) ?? "—").font(Theme.display(17)).foregroundColor(Theme.text)
+                Text("km").font(.footnote).foregroundColor(Theme.secondary)
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 56)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("電量 \(s.battery.map { "\($0)%" } ?? "未知")，預估續航 \(s.rangeKm.map { "\($0) 公里" } ?? "未知")")
+    }
+}
+
+/// Speed and gear inside a 270° power arc: output clockwise from zero (accent), regeneration
+/// counter-clockwise (green).
+struct PowerRing: View {
+    let s: DashSample
+    let size: CGFloat
+    let overLimit: Bool
+
+    private var stroke: CGFloat { size < 260 ? 10 : 12 }
+    /// The arc starts at the lower left (225° clockwise from the top).
+    private static let rotation = Angle.degrees(135)
+
+    var body: some View {
+        let radius = size / 2 - stroke
+        ZStack {
+            Circle()
+                .trim(from: 0, to: PowerScale.sweep)
+                .stroke(Theme.hairline, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                .rotationEffect(Self.rotation)
+                .padding(stroke)
+            if let segment = PowerScale.segment(s.powerKW) {
+                Circle()
+                    .trim(from: segment.from, to: segment.to)
+                    .stroke((s.powerKW ?? 0) < 0 ? Theme.regen : Theme.accent,
+                            style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .rotationEffect(Self.rotation)
+                    .padding(stroke)
+                    .animation(.easeOut(duration: 0.4), value: s.powerKW)
+            }
+            ForEach([-60.0, -30, 0, 50, 100, 150, 200], id: \.self) { kw in
+                Capsule()
+                    .fill(Theme.secondary.opacity(kw == 0 ? 0.9 : 0.45))
+                    .frame(width: kw == 0 ? 2 : 1.2, height: kw == 0 ? 12 : 6)
+                    .offset(y: -(radius - stroke / 2 - (kw == 0 ? 9 : 6)))
+                    .rotationEffect(.degrees(225 + 360 * PowerScale.fraction(kw)))
+            }
+            scaleLabel("−60", at: 0)
+            scaleLabel("200", at: PowerScale.sweep)
+
+            VStack(spacing: 0) {
+                Text(s.speed.map(String.init) ?? "—")
+                    .font(Theme.display(size * 0.38))
+                    .foregroundColor(overLimit ? Theme.alert : Theme.text)
+                    .opacity(s.lagging ? 0.45 : 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .animation(.easeInOut(duration: 0.25), value: overLimit)
+                Text("km/h").font(.system(.callout, design: .serif)).foregroundColor(Theme.secondary)
+                gears.padding(.top, size * 0.04)
+                if s.lagging {
+                    HStack(spacing: 5) {
+                        Circle().fill(Theme.warning).frame(width: 6, height: 6)
+                        Text("訊號延遲").font(.caption2.weight(.medium)).foregroundColor(Theme.warning)
+                    }
+                    .padding(.top, 6)
+                }
+            }
+            .frame(width: size * 0.7)
+
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text((s.powerKW ?? 0) < 0 ? "回收" : "輸出").font(.footnote).foregroundColor(Theme.secondary)
+                Text(s.powerKW.map { String(abs($0)) } ?? "—").font(Theme.display(19)).foregroundColor(Theme.text)
+                Text("kW").font(.footnote).foregroundColor(Theme.secondary)
+            }
+            .offset(y: radius * 0.86)
+        }
+        .frame(width: size, height: size)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        var parts = [s.speed.map { "車速 \($0) 公里每小時" } ?? "沒有即時車速", "檔位 \(s.gear ?? "未知")"]
+        if let kw = s.powerKW { parts.append(kw < 0 ? "回收 \(-kw) 千瓦" : "輸出 \(kw) 千瓦") }
+        if s.lagging { parts.append("訊號延遲") }
+        return parts.joined(separator: "，")
+    }
+
+    private func scaleLabel(_ text: String, at fraction: Double) -> some View {
+        let angle = (225 + 360 * fraction) * .pi / 180
+        let r = size / 2 + 2
+        return Text(text).font(.system(size: 10)).foregroundColor(Theme.secondary)
+            .offset(x: r * CGFloat(sin(angle)) * 0.9, y: -r * CGFloat(cos(angle)) * 0.9 + 12)
+    }
 
     private var gears: some View {
-        HStack(spacing: 26) {
+        HStack(spacing: size < 260 ? 14 : 20) {
             ForEach(["P", "R", "N", "D"], id: \.self) { gear in
                 let current = s.gear == gear
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
                     Text(gear)
-                        .font(.system(size: 21, weight: current ? .semibold : .regular, design: .serif))
+                        .font(.system(size: size < 260 ? 17 : 20, weight: current ? .semibold : .regular, design: .serif))
                         .foregroundColor(current ? Theme.accent : Theme.secondary.opacity(0.45))
                     Circle().fill(current ? Theme.accent : Color.clear).frame(width: 5, height: 5)
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("檔位 \(s.gear ?? "未知")")
     }
+}
 
-    private var power: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Caption("功率")
-                Spacer()
-                Text(s.powerKW.map { "\($0) kW" } ?? "— kW")
-                    .font(.system(.subheadline, design: .serif).monospacedDigit())
-                    .foregroundColor(Theme.text)
+/// Three tiles under the speed: trip distance, trip average (Wh/km with a rough label) and outside
+/// temperature. While navigating, the first tile shows the time and distance left.
+struct InfoTiles: View {
+    let s: DashSample
+    let trip: Trip?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if s.navMinutes != nil || s.navKm != nil {
+                tile("導航剩餘", highlight: true) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        value(s.navMinutes.map(String.init) ?? "—", unit: "分")
+                        value(s.navKm.map { String(format: "%.1f", $0) } ?? "—", unit: "km")
+                    }
+                }
             }
-            PowerBar(kw: s.powerKW)
-            HStack {
-                Text("回收").font(.caption2).foregroundColor(Theme.secondary)
-                Spacer()
-                Text("輸出").font(.caption2).foregroundColor(Theme.secondary)
+            tile("本趟里程") { value(trip.map { TripFormat.km($0.distanceKm) } ?? "—", unit: "km") }
+            tile("本趟平均", note: DashSample.efficiency(trip?.whPerKm), noteColor: noteColor) {
+                value(trip?.whPerKm.map(String.init) ?? "—", unit: "Wh/km")
+            }
+            if s.navMinutes == nil && s.navKm == nil {
+                tile("車外溫度") { value(s.outsideTemp.map { String(format: "%.0f", $0) } ?? "—", unit: "°C") }
             }
         }
-        .frame(maxWidth: 360)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(s.powerKW.map { "功率 \($0) 千瓦" } ?? "沒有功率資料")
     }
 
-    @ViewBuilder
-    private var navigation: some View {
-        if s.navMinutes != nil || s.navKm != nil {
-            let parts = [s.navMinutes.map { "剩 \($0) 分" }, s.navKm.map { String(format: "%.1f km", $0) }]
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill").foregroundColor(Theme.accent)
-                Text(parts.compactMap { $0 }.joined(separator: " · ")).foregroundColor(Theme.text)
-            }
-            .font(Theme.body)
-            .padding(.horizontal, 16)
-            .frame(height: 40)
-            .glass(in: Capsule())
-            .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+    private var noteColor: Color {
+        switch DashSample.efficiency(trip?.whPerKm) {
+        case "省電": return Theme.regen
+        case "偏耗電": return Theme.warning
+        default: return Theme.secondary
         }
+    }
+
+    private func value(_ text: String, unit: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(text).font(Theme.display(22)).foregroundColor(Theme.text)
+            Text(unit).font(.caption2).foregroundColor(Theme.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    private func tile<Content: View>(_ title: String, highlight: Bool = false, note: String? = nil,
+                                     noteColor: Color = Theme.secondary,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(title).font(.caption2).foregroundColor(highlight ? Theme.accent : Theme.secondary)
+                if let note {
+                    Text(note).font(.caption2.weight(.semibold)).foregroundColor(noteColor)
+                }
+            }
+            .lineLimit(1)
+            content()
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(highlight ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: highlight ? 1 : 0.5))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Tap: switch between portrait and landscape. Hold 2 s: back to automatic (follows the phone).
+/// Highlighted while automatic.
+struct RotateButton: View {
+    @Binding var orientation: OrientationChoice
+    let wide: Bool
+    @State private var holding = false
+    private let feedback = UIImpactFeedbackGenerator(style: .medium)
+
+    var body: some View {
+        let auto = orientation == .auto
+        HStack(spacing: 5) {
+            Image(systemName: orientation.symbol).font(.system(size: 13, weight: .semibold))
+            Text(orientation.label).font(.footnote.weight(.semibold))
+        }
+        .foregroundColor(auto ? .white : Theme.text)
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(Capsule().fill(auto ? Theme.accent : Color.clear))
+        .overlay(
+            // Fills while holding, to show the 2-second long press.
+            Capsule().trim(from: 0, to: holding ? 1 : 0)
+                .stroke(Theme.accent, lineWidth: 2.5)
+                .animation(holding ? .linear(duration: 2) : .easeOut(duration: 0.15), value: holding)
+        )
+        .contentShape(Capsule())
+        .glass(in: Capsule(), interactive: true)
+        .onTapGesture { orientation = wide ? .portrait : .landscape }
+        .onLongPressGesture(minimumDuration: 2, pressing: { holding = $0 }) {
+            feedback.impactOccurred()
+            orientation = .auto
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("畫面方向：\(orientation.label)")
+        .accessibilityHint("點一下切換直向或橫向，按住兩秒改回自動")
+        .accessibilityAction { orientation = wide ? .portrait : .landscape }
+        .accessibilityAction(named: "改回自動") { orientation = .auto }
     }
 }
 
@@ -347,29 +520,6 @@ struct CameraPill: View {
 }
 
 /// Thin centre-zero bar: regeneration grows left in green, output grows right in the accent.
-struct PowerBar: View {
-    let kw: Int?
-    private let fullScale = 150.0
-
-    var body: some View {
-        GeometryReader { geo in
-            let half = geo.size.width / 2
-            let value = Double(kw ?? 0)
-            let width = half * min(abs(value) / fullScale, 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.hairline).frame(height: 4)
-                Capsule().fill(value < 0 ? Theme.regen : Theme.accent)
-                    .frame(width: width, height: 4)
-                    .offset(x: value < 0 ? half - width : half)
-                Rectangle().fill(Theme.secondary.opacity(0.5)).frame(width: 1, height: 10).offset(x: half - 0.5)
-            }
-            .frame(height: 10)
-            .animation(.easeOut(duration: 0.4), value: kw)
-        }
-        .frame(height: 10)
-    }
-}
-
 // MARK: - Vehicle tab
 
 struct VehicleScreen: View {
@@ -500,6 +650,9 @@ struct SettingsScreen: View {
     @Binding var cameraAlerts: Bool
     @Binding var cameraVoice: Bool
     @Binding var carName: String
+    @Binding var backgroundReading: Bool
+    let lowPower: Bool
+    let locationDenied: Bool
     let done: () -> Void
     @State private var confirmPair = false
     /// The VIN is read-only until "編輯" is tapped, so it cannot be changed by accident.
@@ -553,6 +706,23 @@ struct SettingsScreen: View {
                         .font(.footnote).foregroundColor(Theme.secondary)
                 }
 
+                section("背景") {
+                    Toggle(isOn: $backgroundReading) {
+                        Text("背景繼續連線與記錄").font(Theme.body).foregroundColor(Theme.text)
+                    }
+                    .tint(Theme.accent)
+                    if backgroundReading && lowPower {
+                        Text("省電模式開啟中：App 移到背景時會停止連線，回到 App 再自動連線。")
+                            .font(.footnote).foregroundColor(Theme.warning)
+                    }
+                    if backgroundReading && locationDenied {
+                        Text("背景連線需要位置權限（使用 App 期間）。請到 iPhone 設定 › 隱私權與安全性 › 定位服務開啟。")
+                            .font(.footnote).foregroundColor(Theme.warning)
+                    }
+                    Text("開啟後，切到其他 App 或鎖定螢幕時仍繼續讀車況、記錄行程與測速提醒，直到按「停止」或把 App 從多工畫面滑掉。iOS 需要用定位讓 App 保持執行，螢幕上方會出現藍色定位標示（位置不儲存、不上傳）。比較耗手機電，建議接著充電；iPhone 開啟省電模式時自動不在背景連線。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                }
+
                 section("測速照相提醒") {
                     Toggle(isOn: $cameraAlerts) {
                         Text("前方測速照相提醒").font(Theme.body).foregroundColor(Theme.text)
@@ -596,7 +766,7 @@ struct SettingsScreen: View {
                         Text("橫向").tag(OrientationChoice.landscape)
                     }
                     .pickerStyle(.segmented)
-                    Text("「自動」跟隨手機擺法；手機開著直向鎖定時，選「橫向」也能轉成橫向。")
+                    Text("「自動」跟隨手機擺法；手機開著直向鎖定時，選「橫向」也能轉成橫向。儀表上方的轉向按鈕：點一下在直向、橫向間切換，按住 2 秒改回自動（自動時按鈕會以橘色顯示）。")
                         .font(.footnote).foregroundColor(Theme.secondary)
                 }
 

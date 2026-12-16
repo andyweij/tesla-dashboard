@@ -19,13 +19,17 @@ struct DashSample {
     var tireTime: Date?
     // Same drive reply as speed/gear; nil when the car leaves it empty.
     var odometerKm: Double?
+    /// Set by `display(at:)`: drive values are 3–8 s old (a reply was missed), shown dimmed.
+    var lagging = false
 
     struct TirePressure: Equatable {
         var frontLeft: Double?, frontRight: Double?, rearLeft: Double?, rearRight: Double?
         var isEmpty: Bool { [frontLeft, frontRight, rearLeft, rearRight].allSatisfy { $0 == nil } }
     }
 
+    /// Drive values newer than this are current; up to `driveStale` they are shown dimmed as lagging.
     static let driveFresh: TimeInterval = 3
+    static let driveStale: TimeInterval = 8
     static let chargeFresh: TimeInterval = 35
     static let climateFresh: TimeInterval = 75
     static let tireFresh: TimeInterval = 135
@@ -44,6 +48,14 @@ struct DashSample {
     static func odometerKm(_ hundredthsOfMile: Int?) -> Double? {
         guard let hundredthsOfMile, (1...200_000_000).contains(hundredthsOfMile) else { return nil }
         return Double(hundredthsOfMile) / 100 * 1.609344
+    }
+
+    /// Consumption label for an average in Wh/km (rough guide for a Model Y in mild weather).
+    static func efficiency(_ whPerKm: Int?) -> String? {
+        guard let whPerKm else { return nil }
+        if whPerKm < 130 { return "省電" }
+        if whPerKm <= 170 { return "一般" }
+        return "偏耗電"
     }
 
     static func percent(_ value: Int?) -> Int? {
@@ -75,7 +87,9 @@ struct DashSample {
 
     func display(at now: Date) -> DashSample {
         var shown = self
-        if !isFresh(driveTime, at: now, seconds: Self.driveFresh) {
+        shown.lagging = isFresh(driveTime, at: now, seconds: Self.driveStale)
+            && !isFresh(driveTime, at: now, seconds: Self.driveFresh)
+        if !isFresh(driveTime, at: now, seconds: Self.driveStale) {
             shown.speed = nil; shown.gear = nil; shown.powerKW = nil
             shown.navMinutes = nil; shown.navKm = nil; shown.driveTime = nil
             shown.odometerKm = nil
@@ -90,5 +104,28 @@ struct DashSample {
             shown.tires = nil; shown.tireTime = nil
         }
         return shown
+    }
+}
+
+/// Where the power arc sits on the 270° ring around the speed: regeneration to the left of zero,
+/// output to the right. Fractions are of a full circle, measured clockwise from the arc start.
+enum PowerScale {
+    static let regenMax = 60.0
+    static let outputMax = 200.0
+    static let sweep = 0.75
+    static var zero: Double { sweep * regenMax / (regenMax + outputMax) }
+
+    /// (from, to) for the coloured segment; nil when there is no power reading or it is 0.
+    static func segment(_ kw: Int?) -> (from: Double, to: Double)? {
+        guard let kw, kw != 0 else { return nil }
+        if kw > 0 {
+            return (zero, zero + (sweep - zero) * min(Double(kw) / outputMax, 1))
+        }
+        return (zero - zero * min(Double(-kw) / regenMax, 1), zero)
+    }
+
+    /// Position of a scale value, for tick marks.
+    static func fraction(_ kw: Double) -> Double {
+        kw >= 0 ? zero + (sweep - zero) * min(kw / outputMax, 1) : zero - zero * min(-kw / regenMax, 1)
     }
 }

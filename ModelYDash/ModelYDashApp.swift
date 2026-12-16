@@ -81,6 +81,10 @@ enum OrientationChoice: String {
 struct DashboardView: View {
     @StateObject private var model = DashModel()
     @StateObject private var cameras = CameraMonitor()
+    @StateObject private var keeper = BackgroundKeeper()
+    /// Keep reading the car (and recording the trip) while the app is in the background.
+    @AppStorage("backgroundReading") private var backgroundReading = true
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage("cameraAlerts") private var cameraAlerts = false
     @AppStorage("cameraVoice") private var cameraVoice = false
     @AppStorage("carName") private var carName = "Model Y"
@@ -113,27 +117,49 @@ struct DashboardView: View {
             if UserDefaults.standard.bool(forKey: "uiDemo") { model.demo() }
             cameras.carSpeed = { [model] in model.sample.display(at: Date()).speed }
             cameras.voice.enabled = cameraVoice
-            cameras.configure(enabled: cameraAlerts, foreground: phase == .active)
+            updateBackground()
         }
         .onChange(of: cameraVoice) { cameras.voice.enabled = $0 }
-        .onChange(of: cameraAlerts) { enabled in
-            cameras.configure(enabled: enabled, foreground: phase == .active)
+        .onChange(of: cameraAlerts) { _ in
+            updateBackground()
             updateScreenLock(phase: phase)
         }
         .onChange(of: cameras.status) { _ in updateScreenLock(phase: phase) }
         .onChange(of: orientation) { $0.apply() }
-        .onChange(of: model.state) { _ in updateScreenLock(phase: phase) }
+        .onChange(of: model.state) { _ in
+            updateScreenLock(phase: phase)
+            updateBackground()
+        }
+        .onChange(of: backgroundReading) { _ in updateBackground() }
+        .onChange(of: keeper.running) { _ in updateBackground() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: RunLoop.main)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            // Low Power Mode turned on while reading in the background: stop, resume on return.
+            if lowPower && phase != .active && isReading {
+                model.stop("省電模式已開啟：已停止背景連線，回到 App 會自動重新連線。")
+                resumeOnActive = true
+            }
+            updateBackground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            model.trips.flush()
+        }
         .onChange(of: phase) { newPhase in
             updateScreenLock(phase: newPhase)
-            cameras.configure(enabled: cameraAlerts, foreground: newPhase == .active)
             switch newPhase {
             case .background:
-                // iOS ends foreground BLE in the background; stop cleanly and remember to resume.
-                let wasReading = model.state == .connecting || model.state == .live
-                if model.busy {
-                    model.stop(wasReading ? "已移到背景，回到 App 會自動重新連線。" : "已移到背景，回到 App 請重新操作。")
+                // Keep going in the background when allowed; otherwise iOS would end the Bluetooth
+                // link anyway, so stop cleanly and remember to resume.
+                let wasReading = isReading
+                if wasReading && backgroundAllowed && keeper.running {
+                    model.trips.flush()
+                } else {
+                    if model.busy {
+                        model.stop(wasReading ? "已移到背景，回到 App 會自動重新連線。" : "已移到背景，回到 App 請重新操作。")
+                    }
+                    resumeOnActive = wasReading
                 }
-                resumeOnActive = wasReading
             case .active:
                 if resumeOnActive {
                     resumeOnActive = false
@@ -142,6 +168,7 @@ struct DashboardView: View {
             default:
                 break
             }
+            updateBackground(phase: newPhase)
         }
         // Re-assert now and then: iOS can drop the setting (e.g. after a system alert or Control Center).
         .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
@@ -155,7 +182,8 @@ struct DashboardView: View {
         if tab == .settings {
             SettingsScreen(model: model, vin: $vin, orientation: $orientation,
                            cameras: cameras, cameraAlerts: $cameraAlerts, cameraVoice: $cameraVoice,
-                           carName: $carName) {
+                           carName: $carName, backgroundReading: $backgroundReading,
+                           lowPower: lowPower, locationDenied: keeper.denied) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { tab = .dash }
             }
         } else {
@@ -165,13 +193,14 @@ struct DashboardView: View {
                     DashHeader(model: model,
                                carName: carName.trimmingCharacters(in: .whitespaces).isEmpty ? "Model Y" : carName,
                                editName: { withAnimation { tab = .settings } },
-                               orientation: $orientation,
+                               orientation: $orientation, wide: wide,
                                stale: model.state == .live && shown.driveTime == nil,
                                connect: connect, stop: stop)
                     if tab == .dash {
                         DashboardScreen(s: shown, wide: wide, size: size,
                                         camera: model.state == .demo ? CameraMonitor.demoAlert : cameras.alert,
-                                        gpsSpeed: cameras.gpsSpeed)
+                                        gpsSpeed: cameras.gpsSpeed,
+                                        trip: model.state == .demo ? model.demoTrips.current : model.trips.current)
                     } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
                     } else {
@@ -193,6 +222,21 @@ struct DashboardView: View {
     private func stop() {
         resumeOnActive = false
         model.stop()
+    }
+
+    private var isReading: Bool { model.state == .connecting || model.state == .live }
+
+    /// Background reading is on in Settings and Low Power Mode is off.
+    private var backgroundAllowed: Bool { backgroundReading && !lowPower }
+
+    /// Runs the background keeper while reading (it must start in the foreground), and lets the
+    /// camera alerts keep running in the background with it.
+    private func updateBackground(phase newPhase: ScenePhase? = nil) {
+        let current = newPhase ?? phase
+        let keep = backgroundAllowed && isReading
+        if keep != keeper.running && (current == .active || !keep) { keeper.set(keep) }
+        cameras.configure(enabled: cameraAlerts, foreground: current == .active,
+                          background: backgroundAllowed && keeper.running)
     }
 
     // Auto-lock would background the app, which cancels BLE and ends the dashboard. Keep the screen on

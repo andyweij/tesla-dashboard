@@ -13,6 +13,9 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private var announced: Int?
     private var warned: Int?
+    /// Utterances queued and not yet finished. `isSpeaking` can still read true inside the
+    /// did-finish callback, which used to leave music lowered; count instead.
+    private var pending = 0
 
     override init() {
         super.init()
@@ -44,6 +47,7 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
+        pending = 0
         deactivate()
     }
 
@@ -60,6 +64,7 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
             // so alerts sound the same as the preview there.
             utterance.prefersAssistiveTechnologySettings = true
         }
+        pending += 1
         synthesizer.speak(utterance)
     }
 
@@ -92,17 +97,33 @@ final class CameraVoice: NSObject, AVSpeechSynthesizerDelegate {
         return text
     }
 
+    private func finished() {
+        pending = max(0, pending - 1)
+        guard pending == 0 else { return }
+        // Give the synthesizer a moment to release the audio route, then restore music volume.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if pending == 0 { deactivate() }
+        }
+    }
+
     private func deactivate() {
-        guard !synthesizer.isSpeaking else { return }
-        // Let music come back to full volume.
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // Let music come back to full volume. Retry once: deactivating can fail while audio is
+        // still being released.
+        let session = AVAudioSession.sharedInstance()
+        if (try? session.setActive(false, options: .notifyOthersOnDeactivation)) == nil {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if pending == 0 { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
+            }
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.deactivate() }
+        Task { @MainActor in self.finished() }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.deactivate() }
+        Task { @MainActor in self.finished() }
     }
 }

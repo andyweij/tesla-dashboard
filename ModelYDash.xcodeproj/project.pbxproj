@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		84BCC7A8B2B95F3308A1E1EE /* CameraVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E086046290B5F336F6524AFB /* CameraVoice.swift */; };
 		F7D8A80267105609458A1832 /* ConnectionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADC44CEC4D37EE3A05DD709F /* ConnectionLog.swift */; };
+		4B9D3453D6BA6E2B5B212896 /* BackgroundKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B33E0A0F1FE087EBEEE9D25E /* BackgroundKeeper.swift */; };
 		912B876B2F76627C0174B32B /* TripScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB66F73AFD6FF1D0E5C58FE /* TripScreens.swift */; };
 		B708F568C6776064E209C313 /* TripStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F1593D97A34659BC7891B2 /* TripStore.swift */; };
 		9DD2301846669993F3522A6E /* Trips.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDEC1C9EEDD567F934A407BB /* Trips.swift */; };
@@ -29,6 +30,8 @@
 /* Begin PBXFileReference section */
 		E086046290B5F336F6524AFB /* CameraVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraVoice.swift; sourceTree = "<group>"; };
 		ADC44CEC4D37EE3A05DD709F /* ConnectionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionLog.swift; sourceTree = "<group>"; };
+		8873151C067A966D8A2B0623 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B33E0A0F1FE087EBEEE9D25E /* BackgroundKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeeper.swift; sourceTree = "<group>"; };
 		FFB66F73AFD6FF1D0E5C58FE /* TripScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripScreens.swift; sourceTree = "<group>"; };
 		B1F1593D97A34659BC7891B2 /* TripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripStore.swift; sourceTree = "<group>"; };
 		FDEC1C9EEDD567F934A407BB /* Trips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trips.swift; sourceTree = "<group>"; };
@@ -74,6 +77,8 @@
 				D481FCB4052297388EA6E101 /* CameraMonitor.swift */,
 				E086046290B5F336F6524AFB /* CameraVoice.swift */,
 				ADC44CEC4D37EE3A05DD709F /* ConnectionLog.swift */,
+				8873151C067A966D8A2B0623 /* Info.plist */,
+				B33E0A0F1FE087EBEEE9D25E /* BackgroundKeeper.swift */,
 				FFB66F73AFD6FF1D0E5C58FE /* TripScreens.swift */,
 				B1F1593D97A34659BC7891B2 /* TripStore.swift */,
 				FDEC1C9EEDD567F934A407BB /* Trips.swift */,
@@ -171,6 +176,7 @@
 				6CA70FCB824ECDC0B6FAC360 /* CameraMonitor.swift in Sources */,
 				84BCC7A8B2B95F3308A1E1EE /* CameraVoice.swift in Sources */,
 				F7D8A80267105609458A1832 /* ConnectionLog.swift in Sources */,
+				4B9D3453D6BA6E2B5B212896 /* BackgroundKeeper.swift in Sources */,
 				912B876B2F76627C0174B32B /* TripScreens.swift in Sources */,
 				B708F568C6776064E209C313 /* TripStore.swift in Sources */,
 				9DD2301846669993F3522A6E /* Trips.swift in Sources */,
@@ -205,17 +211,18 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = 7L9KWYAL83;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ModelYDash/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Model Y 儀表";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "用於讀取你授權的 Model Y 即時車況。";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "測速照相提醒需要目前位置與行進方向；位置只在手機上計算，不會上傳。";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "測速照相提醒需要目前位置與行進方向；背景繼續讀取車況時也用定位讓 App 保持執行。位置只在手機上使用，不會儲存或上傳。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.2.9;
+				MARKETING_VERSION = 0.3.0;
 				"ONLY_ACTIVE_ARCH[sdk=iphonesimulator*]" = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.modelydash.monitor;
 				PRODUCT_NAME = ModelYDash;
@@ -249,17 +256,18 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = 7L9KWYAL83;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ModelYDash/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Model Y 儀表";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "用於讀取你授權的 Model Y 即時車況。";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "測速照相提醒需要目前位置與行進方向；位置只在手機上計算，不會上傳。";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "測速照相提醒需要目前位置與行進方向；背景繼續讀取車況時也用定位讓 App 保持執行。位置只在手機上使用，不會儲存或上傳。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.2.9;
+				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.modelydash.monitor;
 				PRODUCT_NAME = ModelYDash;
 				SDKROOT = iphoneos;

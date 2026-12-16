@@ -103,7 +103,7 @@ final class VehicleBLE {
         try Task.checkCancellation()
         do {
             let client = try TeslaVehicle(connector: link, privateKey: key,
-                                          configuration: .init(commandTimeout: 5, sessionTimeout: 15))
+                                          configuration: .init(commandTimeout: 2.5, sessionTimeout: 15))
             session = client
             try await client.connect()
             try await client.startInfotainmentSession()

@@ -25,6 +25,8 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
     private let manager = CLLocationManager()
     private var enabled = false
     private var foreground = true
+    /// The app keeps reading the car in the background (Settings › 背景繼續連線與記錄).
+    private var background = false
     private var updating = false
 
     static let maximumAccuracy = 50.0
@@ -40,11 +42,17 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
         manager.pausesLocationUpdatesAutomatically = false
     }
 
-    func configure(enabled: Bool, foreground: Bool) {
+    func configure(enabled: Bool, foreground: Bool, background: Bool = false) {
         self.enabled = enabled
         self.foreground = foreground
+        // Only switched on from the foreground; iOS refuses to start background updates later.
+        if background && foreground { manager.allowsBackgroundLocationUpdates = true }
+        if !background { manager.allowsBackgroundLocationUpdates = false }
+        self.background = background
         refresh()
     }
+
+    private var running: Bool { foreground || (background && manager.allowsBackgroundLocationUpdates) }
 
     private func refresh() {
         guard enabled else { return halt(.off) }
@@ -57,7 +65,7 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
             halt(.denied)
         default:
             status = .active
-            if foreground {
+            if running {
                 if !updating { manager.startUpdatingLocation(); updating = true }
             } else {
                 stopUpdates()
@@ -79,7 +87,7 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     private func handle(_ location: CLLocation) {
-        guard status == .active, foreground else { return }
+        guard status == .active, running else { return }
         // Ignore poor fixes rather than warn about the wrong camera.
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= Self.maximumAccuracy else { return }
         let gps = location.speed >= 0 ? location.speed * 3.6 : nil
