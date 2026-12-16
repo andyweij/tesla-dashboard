@@ -6,7 +6,9 @@ trap 'rm -rf "$output"' EXIT
 swiftc ModelYDash/DashReading.swift Checks/ReadingTests.swift -o "$output/reading-tests"
 swiftc ModelYDash/ConnectionLog.swift Checks/LogTests.swift -o "$output/log-tests"
 swiftc ModelYDash/Trips.swift ModelYDash/TripStore.swift Checks/TripTests.swift -o "$output/trip-tests"
+swiftc ModelYDash/Journey.swift Checks/JourneyTests.swift -o "$output/journey-tests"
 "$output/trip-tests"
+"$output/journey-tests"
 "$output/log-tests"
 swiftc ModelYDash/SpeedCameras.swift Checks/CameraTests.swift -o "$output/camera-tests"
 "$output/camera-tests" ModelYDash/cameras.json
