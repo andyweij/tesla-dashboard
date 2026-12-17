@@ -153,27 +153,49 @@ struct AnalysisResult: View {
     }
 }
 
-/// The saved list as a menu; the current choice stays visible even when it is no longer listed.
+/// The saved list as a menu. The row shows only the model's short name on one line; the menu
+/// lists name and ID. The current choice stays even when it is no longer listed.
 private struct ModelPicker: View {
     @Binding var model: String
     let list: [GeminiModel]
+    @Environment(\.isEnabled) private var enabled
+
+    private var choices: [GeminiModel] { GeminiModels.choices(list, selected: model) }
+    private var current: String { choices.first { $0.id == model }?.name ?? model }
 
     var body: some View {
-        HStack {
-            Text("模型").font(.subheadline).foregroundColor(Theme.text)
-            Spacer(minLength: 8)
+        Menu {
             Picker("模型", selection: $model) {
-                ForEach(GeminiModels.choices(list, selected: model)) { item in
-                    Text(item.name == item.id ? item.id : "\(item.name)  \(item.id)").tag(item.id)
+                ForEach(choices) { item in
+                    if item.name == item.id {
+                        Text(item.id).tag(item.id)
+                    } else {
+                        // Two lines in the menu: name, then the ID in smaller grey text.
+                        VStack(alignment: .leading) { Text(item.name); Text(item.id) }.tag(item.id)
+                    }
                 }
             }
-            .pickerStyle(.menu)
-            .accentColor(Theme.accent)
+        } label: {
+            HStack(spacing: 10) {
+                Text("模型").font(.subheadline).foregroundColor(Theme.text)
+                Spacer(minLength: 12)
+                Text(current)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(Theme.accent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.accent)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 50)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+            .opacity(enabled ? 1 : 0.5)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 44)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+        .accessibilityLabel("模型：\(current)")
     }
 }
 
