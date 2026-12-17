@@ -79,6 +79,21 @@ struct DashSample {
         return value
     }
 
+    /// How tyre pressure is shown. The car sends bar; Teslas in Taiwan usually show PSI.
+    enum TireUnit: String, CaseIterable {
+        case psi, bar
+        static let storageKey = "tireUnit"
+        var label: String { self == .psi ? "PSI" : "bar" }
+        /// PSI as a whole number like the car's screen, bar with one decimal.
+        func text(_ bar: Double?) -> String {
+            guard let bar else { return "—" }
+            switch self {
+            case .psi: return String(Int((bar * 14.5038).rounded()))
+            case .bar: return String(format: "%.1f", bar)
+            }
+        }
+    }
+
     /// Tyre pressure in bar.
     static func bar(_ value: Double?) -> Double? {
         guard let value, value.isFinite, (0.5...6).contains(value) else { return nil }

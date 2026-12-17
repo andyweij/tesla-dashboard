@@ -612,6 +612,7 @@ struct CameraPill: View {
 // MARK: - Vehicle tab
 
 struct VehicleScreen: View {
+    @AppStorage(DashSample.TireUnit.storageKey) private var tireUnit = DashSample.TireUnit.psi
     let s: DashSample
     let wide: Bool
 
@@ -720,7 +721,13 @@ struct VehicleScreen: View {
 
     private var tires: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Caption("胎壓 · bar")
+            HStack {
+                Caption("胎壓 · \(tireUnit.label)")
+                Spacer()
+                // Tap the card to switch, e.g. to match the unit chosen on the car's screen.
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Theme.secondary)
+            }
             HStack(spacing: 18) {
                 VStack(spacing: 30) { tire("左前", s.tires?.frontLeft); tire("左後", s.tires?.rearLeft) }
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -731,16 +738,20 @@ struct VehicleScreen: View {
             .frame(maxWidth: .infinity)
         }
         .card()
+        .contentShape(Rectangle())
+        .onTapGesture { tireUnit = tireUnit == .psi ? .bar : .psi }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("胎壓 左前 \(bar(s.tires?.frontLeft)) 右前 \(bar(s.tires?.frontRight)) "
-                            + "左後 \(bar(s.tires?.rearLeft)) 右後 \(bar(s.tires?.rearRight)) bar")
+        .accessibilityLabel("胎壓 左前 \(pressure(s.tires?.frontLeft)) 右前 \(pressure(s.tires?.frontRight)) "
+                            + "左後 \(pressure(s.tires?.rearLeft)) 右後 \(pressure(s.tires?.rearRight)) \(tireUnit.label)")
+        .accessibilityHint("點兩下切換 PSI 與 bar")
+        .accessibilityAddTraits(.isButton)
     }
 
-    private func bar(_ value: Double?) -> String { value.map { String(format: "%.1f", $0) } ?? "—" }
+    private func pressure(_ value: Double?) -> String { tireUnit.text(value) }
 
     private func tire(_ name: String, _ value: Double?) -> some View {
         VStack(spacing: 2) {
-            Text(bar(value)).font(Theme.display(24)).foregroundColor(Theme.text)
+            Text(pressure(value)).font(Theme.display(24)).foregroundColor(Theme.text)
             Text(name).font(.caption2).foregroundColor(Theme.secondary)
         }
         .frame(minWidth: 56)

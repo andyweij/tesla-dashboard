@@ -47,6 +47,9 @@ struct ReadingTests {
         precondition(DashSample.odometerKm(nil) == nil && DashSample.odometerKm(300_000_000) == nil)
         precondition(DashSample.power(-30) == -30 && DashSample.power(5000) == nil)
         precondition(DashSample.bar(2.9) == 2.9 && DashSample.bar(0) == nil)
+        // Tyre units: whole PSI like the car (2.9 bar ≈ 42 PSI), bar with one decimal.
+        precondition(DashSample.TireUnit.psi.text(2.9) == "42" && DashSample.TireUnit.psi.text(2.76) == "40")
+        precondition(DashSample.TireUnit.bar.text(2.86) == "2.9" && DashSample.TireUnit.psi.text(nil) == "—")
         precondition(DashSample.celsius(.nan) == nil && DashSample.km(100)! > 160)
         print("PASS: stale-value clearing, speed conversion, missing and invalid readings")
     }
