@@ -14,7 +14,7 @@ struct AnalysisTests {
         let week = TripDigest.text(forDays: 7, trips: store.trips, now: now, calendar: calendar)!
         if args.count > 1, args[1] == "digest" { print(single + "\n\n" + week); return }
         if args.count > 2, args[1] == "send" {
-            do { print(try await Gemini.analyse(single, model: .lite, key: "test-key-0123456789abc", endpoint: URL(string: args[2])!)) }
+            do { print(try await Gemini.analyse(single, model: Gemini.defaultModel, key: "test-key-0123456789abc", endpoint: URL(string: args[2])!)) }
             catch { print("error:", (error as? LocalizedError)?.errorDescription ?? "\(error)") }
             return
         }
@@ -75,7 +75,7 @@ struct AnalysisTests {
         precondition(!TripDigest.isSimilar(store.trips[1], to: trip) && !TripDigest.isSimilar(empty, to: trip))
 
         // Request: key only in the header, nothing stored at Google.
-        let request = try Gemini.request("摘要", model: .lite, key: "SECRET")
+        let request = try Gemini.request("摘要", model: Gemini.defaultModel, key: "SECRET")
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         precondition(request.value(forHTTPHeaderField: "x-goog-api-key") == "SECRET")
         precondition(!request.url!.absoluteString.contains("SECRET"))
@@ -91,10 +91,10 @@ struct AnalysisTests {
             ] as [String: Any])
         }
         func failure(_ data: Data, _ status: Int = 200) -> Gemini.Failure? {
-            do { _ = try Gemini.parse(data, status: status, model: .lite); return nil } catch { return error as? Gemini.Failure }
+            do { _ = try Gemini.parse(data, status: status, model: Gemini.defaultModel); return nil } catch { return error as? Gemini.Failure }
         }
         let json = #"{"headline":"省電","status":"良好","findings":["a","b"],"tips":["c"],"caveat":""}"#
-        let parsed = try Gemini.parse(reply(json), status: 200, model: .lite, now: now)
+        let parsed = try Gemini.parse(reply(json), status: 200, model: Gemini.defaultModel, now: now)
         precondition(parsed.headline == "省電" && parsed.findings.count == 2 && parsed.outputTokens == 250)
         precondition(failure(reply("```json\n\(json)\n```")) == nil)
         precondition(failure(reply("不知道")) == .unreadable)
@@ -107,6 +107,40 @@ struct AnalysisTests {
         precondition(failure(Data(#"{"error":{"message":"x"}}"#.utf8), 400) == .server(400, "x"))
         precondition(failure(Data(), 429) == .quota && failure(Data(), 503) == .busy)
 
+        // Model list: key in the header only; text models kept, others and duplicates dropped.
+        let listRequest = GeminiModels.request(key: "SECRET", pageToken: "p2")
+        precondition(listRequest.value(forHTTPHeaderField: "x-goog-api-key") == "SECRET")
+        precondition(!listRequest.url!.absoluteString.contains("SECRET") && listRequest.url!.absoluteString.contains("pageToken=p2"))
+        let page = Data(#"""
+        {"models":[
+          {"name":"models/gemini-3.5-flash-lite","displayName":"Gemini 3.5 Flash-Lite","inputTokenLimit":1048576,"supportedGenerationMethods":["generateContent","countTokens"]},
+          {"name":"models/gemini-4-neon","displayName":"Gemini 4 Neon","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-3.10-flash","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
+          {"name":"models/gemini-3-pro-image-preview","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-2.5-flash-preview-tts","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-x-count","supportedGenerationMethods":["countTokens"]},
+          {"name":"models/gemma-4-27b-it","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-3.8-flash","displayName":"Gemini 3.8 Flash"},
+          {"name":"models/gemini-3.8-flash","displayName":"Gemini 3.8 Flash"}
+        ],"nextPageToken":"next"}
+        """#.utf8)
+        let listed = try GeminiModels.parse(page, status: 200)
+        precondition(listed.next == "next")
+        let ids = GeminiModels.tidy(listed.models).map(\.id)
+        precondition(ids == ["gemini-4-neon", "gemini-3.10-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"], "\(ids)")
+        precondition(listed.models.first { $0.id == "gemini-3.10-flash" }?.name == "gemini-3.10-flash")
+        let emptyPage = try GeminiModels.parse(Data(#"{"models":[]}"#.utf8), status: 200)
+        precondition(emptyPage.models.isEmpty && emptyPage.next == nil)
+        do { _ = try GeminiModels.parse(wrongKey, status: 400); preconditionFailure() } catch { precondition(error as? Gemini.Failure == .badKey) }
+        // Saved list: built-in until fetched; a choice that left the list stays visible.
+        precondition(GeminiModels.decode(Data()) == GeminiModel.builtIn)
+        precondition(GeminiModel.builtIn.contains { $0.id == Gemini.defaultModel })
+        let saved = GeminiModels.tidy(listed.models)
+        precondition(GeminiModels.decode(GeminiModels.encode(saved)) == saved)
+        precondition(GeminiModels.choices(saved, selected: "gemini-4-neon") == saved)
+        precondition(GeminiModels.choices(saved, selected: "gemini-old").last?.id == "gemini-old")
+
         precondition(GeminiKey.cleaned("  AIzaSyExample-0123456789\n") == "AIzaSyExample-0123456789")
         precondition(GeminiKey.cleaned("short") == nil && GeminiKey.cleaned("有中文的金鑰有中文的金鑰有中文的金鑰有中文") == nil)
 
@@ -116,6 +150,6 @@ struct AnalysisTests {
         store.setOverview(parsed, days: 7)
         store.clear()
         precondition(store.trips.isEmpty && store.overview == nil)
-        print("PASS: digest, privacy, request, replies, errors, key clean-up, storage")
+        print("PASS: digest, privacy, request, replies, errors, model list, key clean-up, storage")
     }
 }

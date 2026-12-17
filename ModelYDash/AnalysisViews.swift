@@ -14,7 +14,8 @@ struct AnalysisSheet: View {
     let draft: AnalysisDraft
     /// The car is moving: sending is off until it is parked.
     let driving: Bool
-    @AppStorage(Gemini.Model.storageKey) private var model = Gemini.Model.lite
+    @AppStorage(Gemini.modelKey) private var model = Gemini.defaultModel
+    @AppStorage(GeminiModels.listKey) private var listData = Data()
     @Environment(\.presentationMode) private var presentation
     @State private var hasKey = GeminiKey.load() != nil
     @State private var job: Task<Void, Never>?
@@ -34,12 +35,9 @@ struct AnalysisSheet: View {
                             .textSelection(.enabled)
                             .card()
                         if hasKey {
-                            Picker("模型", selection: $model) {
-                                ForEach(Gemini.Model.allCases, id: \.self) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            .disabled(job != nil)
-                            Text("使用 \(model.rawValue)，費用由你的 Gemini 帳號支付。免費層的內容可能被 Google 用來改善產品或由人工審閱。")
+                            ModelPicker(model: $model, list: GeminiModels.decode(listData))
+                                .disabled(job != nil)
+                            Text("使用 \(model)，費用由你的 Gemini 帳號支付。免費層的內容可能被 Google 用來改善產品或由人工審閱。")
                                 .font(.footnote).foregroundColor(Theme.secondary)
                             // Above the button, so it is in view after a failed send.
                             if let error { Text(error).font(.footnote).foregroundColor(Theme.alert) }
@@ -155,13 +153,48 @@ struct AnalysisResult: View {
     }
 }
 
+/// The saved list as a menu; the current choice stays visible even when it is no longer listed.
+private struct ModelPicker: View {
+    @Binding var model: String
+    let list: [GeminiModel]
+
+    var body: some View {
+        HStack {
+            Text("模型").font(.subheadline).foregroundColor(Theme.text)
+            Spacer(minLength: 8)
+            Picker("模型", selection: $model) {
+                ForEach(GeminiModels.choices(list, selected: model)) { item in
+                    Text(item.name == item.id ? item.id : "\(item.name)  \(item.id)").tag(item.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .accentColor(Theme.accent)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+    }
+}
+
 /// Settings: the owner's own key. Shown only as its last four characters once stored.
 struct GeminiSettings: View {
-    @AppStorage(Gemini.Model.storageKey) private var model = Gemini.Model.lite
+    @AppStorage(Gemini.modelKey) private var model = Gemini.defaultModel
+    @AppStorage(GeminiModels.listKey) private var listData = Data()
     @State private var stored = GeminiKey.load()
     @State private var draft = ""
     @State private var error: String?
     @State private var confirmDelete = false
+    @AppStorage(GeminiModels.dateKey) private var listDate = 0.0
+    @State private var refreshing = false
+    @State private var listError: String?
+
+    private var list: [GeminiModel] { GeminiModels.decode(listData) }
+
+    private var listNote: String {
+        guard listDate > 0 else { return "內建 \(list.count) 個模型，尚未從 Google 更新" }
+        return "共 \(list.count) 個，\(TripFormat.day.string(from: Date(timeIntervalSince1970: listDate))) 更新"
+    }
 
     var body: some View {
         if let stored {
@@ -184,10 +217,21 @@ struct GeminiSettings: View {
                 Button("移除", role: .destructive) { GeminiKey.delete(); self.stored = nil }
                 Button("取消", role: .cancel) {}
             }
-            Picker("模型", selection: $model) {
-                ForEach(Gemini.Model.allCases, id: \.self) { Text($0.label).tag($0) }
+            ModelPicker(model: $model, list: list)
+            HStack(spacing: 10) {
+                Text(listNote).font(.footnote).foregroundColor(Theme.secondary)
+                Spacer(minLength: 8)
+                Button(action: refresh) {
+                    if refreshing { ProgressView() } else { Text("更新模型清單") }
+                }
+                .font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
+                .disabled(refreshing)
             }
-            .pickerStyle(.segmented)
+            if !list.contains(where: { $0.id == model }) {
+                Text("目前選的 \(model) 不在清單上，可能已停用，請改選其他模型。")
+                    .font(.footnote).foregroundColor(Theme.warning)
+            }
+            if let listError { Text(listError).font(.footnote).foregroundColor(Theme.warning) }
         } else {
             HStack(spacing: 10) {
                 SecureField("貼上你的 Gemini API 金鑰", text: $draft)
@@ -207,6 +251,24 @@ struct GeminiSettings: View {
         }
         Text("在「行程」頁停車時使用：先預覽內容，按「送出分析」才會傳給 Google，不會自動送出。金鑰只存在這支手機的鑰匙圈。建議在 Google AI Studio 建立專用金鑰、只允許 Gemini API 並設定花費上限；付費層的內容不會被用來改善 Google 產品，免費層則會。")
             .font(.footnote).foregroundColor(Theme.secondary)
+    }
+
+    /// Only on the owner's tap: asks Google which models this key can use, and keeps the answer.
+    private func refresh() {
+        guard let key = GeminiKey.load() else { stored = nil; return }
+        refreshing = true
+        listError = nil
+        Task { @MainActor in
+            do {
+                let fetched = try await GeminiModels.fetch(key: key)
+                listData = GeminiModels.encode(fetched)
+                listDate = Date().timeIntervalSince1970
+            } catch is CancellationError {
+            } catch {
+                listError = ((error as? LocalizedError)?.errorDescription ?? "更新失敗。") + "清單維持原樣。"
+            }
+            refreshing = false
+        }
     }
 
     private func save() {

@@ -4,12 +4,10 @@ import Security
 /// One request to the Gemini Interactions API. Called only after the owner has seen the text and
 /// tapped send. `store: false` asks Google not to keep the interaction for later retrieval.
 enum Gemini {
-    enum Model: String, CaseIterable {
-        case lite = "gemini-3.5-flash-lite"
-        case flash = "gemini-3.8-flash"
-        static let storageKey = "geminiModel"
-        var label: String { self == .lite ? "省錢" : "較仔細" }
-    }
+    /// UserDefaults key of the chosen model ID. Earlier versions stored the same IDs here.
+    static let modelKey = "geminiModel"
+    /// Used until the owner picks another one.
+    static let defaultModel = "gemini-3.5-flash-lite"
 
     enum Failure: LocalizedError, Equatable {
         case badKey, quota, busy, offline, timeout, blocked, unfinished, unreadable, server(Int, String)
@@ -73,14 +71,14 @@ enum Gemini {
         "required": ["headline", "status", "findings", "tips", "caveat"],
     ]
 
-    static func request(_ text: String, model: Model, key: String, endpoint: URL = endpoint) throws -> URLRequest {
+    static func request(_ text: String, model: String, key: String, endpoint: URL = endpoint) throws -> URLRequest {
         var request = URLRequest(url: endpoint, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // In a header, never in the URL, so it does not end up in logs.
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": model.rawValue,
+            "model": model,
             "system_instruction": instruction,
             "input": text,
             "response_format": ["type": "text", "mime_type": "application/json", "schema": schema],
@@ -91,14 +89,20 @@ enum Gemini {
         return request
     }
 
-    static func analyse(_ text: String, model: Model, key: String, endpoint: URL = endpoint) async throws -> TripAnalysis {
+    static func analyse(_ text: String, model: String, key: String, endpoint: URL = endpoint) async throws -> TripAnalysis {
+        let (data, status) = try await send(try request(text, model: model, key: key, endpoint: endpoint))
+        return try parse(data, status: status, model: model)
+    }
+
+    /// One call without caches or cookies; network errors become `Failure`s.
+    static func send(_ request: URLRequest) async throws -> (Data, Int) {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         do {
-            let (data, response) = try await session.data(for: try request(text, model: model, key: key, endpoint: endpoint))
-            return try parse(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0, model: model)
+            let (data, response) = try await session.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         } catch let error as URLError {
             switch error.code {
             case .cancelled: throw CancellationError()
@@ -127,7 +131,7 @@ enum Gemini {
         var headline: String, status: String, findings: [String], tips: [String], caveat: String?
     }
 
-    static func parse(_ data: Data, status: Int, model: Model, now: Date = Date()) throws -> TripAnalysis {
+    static func parse(_ data: Data, status: Int, model: String, now: Date = Date()) throws -> TripAnalysis {
         guard (200..<300).contains(status) else { throw failure(data, status: status) }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else { throw Failure.unreadable }
         if reply.status == "incomplete" { throw Failure.unfinished }
@@ -139,13 +143,13 @@ enum Gemini {
               let answer = try? JSONDecoder().decode(Answer.self, from: Data(text[open...close].utf8)),
               !answer.headline.isEmpty
         else { throw Failure.unreadable }
-        return TripAnalysis(date: now, model: model.rawValue, headline: answer.headline, status: answer.status,
+        return TripAnalysis(date: now, model: model, headline: answer.headline, status: answer.status,
                             findings: answer.findings, tips: answer.tips, caveat: answer.caveat ?? "",
                             inputTokens: reply.usage?.total_input_tokens,
                             outputTokens: reply.usage.map { ($0.total_output_tokens ?? 0) + ($0.total_thought_tokens ?? 0) })
     }
 
-    private static func failure(_ data: Data, status: Int) -> Failure {
+    static func failure(_ data: Data, status: Int) -> Failure {
         // The service wraps errors in an array, unlike its documentation; accept both.
         let json = try? JSONSerialization.jsonObject(with: data)
         let body = json as? [String: Any] ?? (json as? [[String: Any]])?.first
@@ -158,6 +162,108 @@ enum Gemini {
         case 500, 502, 503, 504: return .busy
         default: return .server(status, String(message.prefix(160)))
         }
+    }
+}
+
+/// The models the owner can choose from. Fetched from Google only when the owner taps refresh,
+/// then kept on this phone; until then, two built-in ones.
+struct GeminiModel: Codable, Equatable, Identifiable {
+    /// What requests send, e.g. "gemini-3.5-flash-lite".
+    var id: String
+    var name: String
+    var inputLimit: Int?
+    var outputLimit: Int?
+
+    static let builtIn = [
+        GeminiModel(id: Gemini.defaultModel, name: "Gemini 3.5 Flash-Lite（省錢）"),
+        GeminiModel(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash（較仔細）"),
+    ]
+}
+
+enum GeminiModels {
+    static let listKey = "geminiModelList"
+    static let dateKey = "geminiModelListDate"
+    static let endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/models")!
+
+    /// The saved list, or the built-in one when nothing was fetched yet (or it cannot be read).
+    static func decode(_ data: Data) -> [GeminiModel] {
+        guard let list = try? JSONDecoder().decode([GeminiModel].self, from: data), !list.isEmpty else { return GeminiModel.builtIn }
+        return list
+    }
+
+    static func encode(_ list: [GeminiModel]) -> Data { (try? JSONEncoder().encode(list)) ?? Data() }
+
+    /// What the picker offers: the list, plus the current choice when it is no longer on it,
+    /// so the picker never shows a blank and the owner can see what to replace.
+    static func choices(_ list: [GeminiModel], selected: String) -> [GeminiModel] {
+        list.contains { $0.id == selected } ? list : list + [GeminiModel(id: selected, name: selected)]
+    }
+
+    static func request(key: String, pageToken: String? = nil, endpoint: URL = endpoint) -> URLRequest {
+        var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
+        parts.queryItems = [URLQueryItem(name: "pageSize", value: "1000")]
+        if let pageToken { parts.queryItems!.append(URLQueryItem(name: "pageToken", value: pageToken)) }
+        var request = URLRequest(url: parts.url!, timeoutInterval: 30)
+        // In a header, never in the URL, so it does not end up in logs.
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        return request
+    }
+
+    private struct Page: Decodable {
+        struct Entry: Decodable {
+            var name: String
+            var displayName: String?
+            var inputTokenLimit: Int?
+            var outputTokenLimit: Int?
+            var supportedGenerationMethods: [String]?
+            var supportedActions: [String]?
+        }
+        var models: [Entry]?
+        var nextPageToken: String?
+    }
+
+    /// Words in IDs of models that do not write text answers (images, speech, embeddings, live audio…).
+    static let skipped = ["embedding", "image", "tts", "audio", "live", "transcribe", "computer-use",
+                          "robotics", "omni", "genie", "lyria", "veo", "imagen", "aqa"]
+
+    /// One page: Gemini text models only, newest names first.
+    static func parse(_ data: Data, status: Int) throws -> (models: [GeminiModel], next: String?) {
+        guard (200..<300).contains(status) else { throw Gemini.failure(data, status: status) }
+        guard let page = try? JSONDecoder().decode(Page.self, from: data) else { throw Gemini.Failure.unreadable }
+        let models: [GeminiModel] = (page.models ?? []).compactMap { entry in
+            let id = entry.name.hasPrefix("models/") ? String(entry.name.dropFirst(7)) : entry.name
+            guard id.hasPrefix("gemini-"), !skipped.contains(where: { id.contains($0) }) else { return nil }
+            let actions = (entry.supportedGenerationMethods ?? []) + (entry.supportedActions ?? [])
+            // Leave it in when Google does not say; drop it only when it says it cannot write.
+            if entry.supportedGenerationMethods != nil || entry.supportedActions != nil,
+               !actions.contains("generateContent") { return nil }
+            let name = entry.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? id
+            return GeminiModel(id: id, name: name, inputLimit: entry.inputTokenLimit, outputLimit: entry.outputTokenLimit)
+        }
+        return (models, page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    /// Sorted so newer versions come first; the same ID appears once.
+    static func tidy(_ models: [GeminiModel]) -> [GeminiModel] {
+        var seen = Set<String>()
+        return models.filter { seen.insert($0.id).inserted }
+            .sorted { $0.id.compare($1.id, options: .numeric) == .orderedDescending }
+    }
+
+    /// Every page (a few at most); the key goes only in the header.
+    static func fetch(key: String, endpoint: URL = endpoint) async throws -> [GeminiModel] {
+        var models: [GeminiModel] = []
+        var token: String?
+        for _ in 0..<10 {
+            let (data, status) = try await Gemini.send(request(key: key, pageToken: token, endpoint: endpoint))
+            let page = try parse(data, status: status)
+            models += page.models
+            token = page.next
+            if token == nil { break }
+        }
+        let list = tidy(models)
+        guard !list.isEmpty else { throw Gemini.Failure.unreadable }
+        return list
     }
 }
 
