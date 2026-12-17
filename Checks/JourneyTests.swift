@@ -88,6 +88,61 @@ struct JourneyTests {
             previous = y
         }
         precondition(near(JourneyRoad.x(at: -1), JourneyRoad.start) && near(JourneyRoad.x(at: 2), JourneyRoad.end))
+        // Reading: from the alert until the camera is passed, at least a few seconds, then the book is put away.
+        func at(_ s: Double) -> Date { t0.addingTimeInterval(s) }
+        func page(_ spell: Spell, _ s: Double, walking: Bool = true) -> Int? {
+            TravelerPose.reading(spell, walking: walking, at: at(s), still: false)
+        }
+        var spell = Spell.reading
+        precondition(page(spell, 0) == nil)
+        spell.update(active: false, at: at(0))
+        precondition(spell == .reading)
+        spell.update(active: true, at: at(0))
+        precondition(page(spell, 0) == 0 && page(spell, 0.4) == 19)
+        for i in 10...600 { precondition((21...32).contains(page(spell, Double(i) / 10)!)) }
+        // Standing at a light, the feet stay down.
+        for i in 10...600 { precondition((21...24).contains(page(spell, Double(i) / 10, walking: false)!)) }
+        spell.update(active: false, at: at(60))
+        precondition(page(spell, 60) == 21 && page(spell, 60.5) == 19 && page(spell, 61) == nil)
+        // A short alert still shows a few seconds of reading; the next camera keeps the same book open.
+        spell.update(active: true, at: at(100))
+        spell.update(active: false, at: at(101))
+        precondition((21...32).contains(page(spell, 103.9)!) && page(spell, 105) == nil)
+        spell.update(active: true, at: at(102))
+        precondition(spell.since == at(100) && (21...32).contains(page(spell, 110)!))
+        // Stopped in D stands, parked sits; without a route it meditates; arriving keeps its salute.
+        let on = Journey.Reading(time: t0, gear: "D", speed: 0, odometerKm: 0, navKm: 10, navMinutes: 10, destination: "A")
+        var drive = Journey()
+        precondition((14...17).contains(TravelerPose.frame(drive, motion: .seated, at: at(5), still: false)))
+        drive.ingest(on)
+        precondition([0, 5].contains(TravelerPose.frame(drive, motion: .standing, at: at(60), still: false)))
+        precondition(TravelerPose.frame(drive, motion: .standing, spell: spell, at: at(110), still: true) == 21)
+        precondition(TravelerPose.frame(ends, motion: .standing, spell: spell, at: at(110), still: true) == 2)
+
+        // Sword practice: starts after a short wait, crosses most of the scroll, returns when driving on.
+        precondition(TravelerPose.frame(drive, motion: .standing, training: true, at: at(60), still: false) == 33)
+        precondition(TravelerPose.frame(drive, motion: .walking, training: true, at: at(60), still: false) != 33)
+        var practice = Spell()
+        func sword(_ i: Int, _ s: Double) -> FlyingSword.Pose? {
+            FlyingSword.pose(i, spell: practice, home: (0.42, 0.6), at: at(s))
+        }
+        precondition(sword(0, 1) == nil)
+        practice.update(active: true, at: at(0))
+        precondition(sword(0, 0.5) == nil)
+        for i in 0...1 {
+            let flight = (30...200).compactMap { sword(i, Double($0) / 10) }
+            let xs = flight.map(\.x), ys = flight.map(\.y)
+            precondition(flight.count == 171 && xs.max()! - xs.min()! > 0.85 && ys.max()! - ys.min()! > 0.4)
+            precondition(flight.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+            precondition(flight.contains { $0.inFront } && flight.contains { !$0.inFront })
+        }
+        practice.update(active: false, at: at(20))
+        precondition(sword(0, 20.4) != nil && sword(0, 20.9) == nil)
+        // A stop shorter than the wait sends nothing out.
+        var short = Spell()
+        short.update(active: true, at: at(0))
+        short.update(active: false, at: at(0.5))
+        for i in 0...30 { precondition(FlyingSword.pose(0, spell: short, home: (0.42, 0.6), at: at(Double(i) / 10)) == nil) }
         print("Journey tests passed")
     }
 }

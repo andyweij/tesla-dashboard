@@ -115,10 +115,14 @@ final class CameraMonitor: NSObject, ObservableObject, CLLocationManagerDelegate
         // authorization change.
     }
 
-    /// Fixed alert shown with demo data so the layout can be seen without driving.
-    static let demoAlert = CameraAlert(
-        index: -1,
-        camera: SpeedCamera(lat: 0, lon: 0, limit: 50, kind: .speed, headings: [], highway: false,
-                            suspect: false, coarse: false, address: "示範測速點"),
-        distance: 320)
+}
+
+extension CameraAlert {
+    /// Alert shown with demo data so the layout can be seen without driving.
+    static func demo(distance: Double) -> CameraAlert {
+        CameraAlert(index: -1,
+                    camera: SpeedCamera(lat: 0, lon: 0, limit: 50, kind: .speed, headings: [], highway: false,
+                                        suspect: false, coarse: false, address: "示範測速點"),
+                    distance: distance)
+    }
 }
