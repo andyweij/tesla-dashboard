@@ -20,6 +20,8 @@ final class DashModel: ObservableObject {
     /// Progress on the car's navigation route. Survives reconnects; demo mode has its own.
     private var liveJourney = Journey()
     private var demoJourney = Journey()
+    /// Camera shown on part of the demo drive.
+    private(set) var demoAlert: CameraAlert?
     var journey: Journey {
         switch state {
         case .demo: return demoJourney
@@ -390,6 +392,7 @@ final class DashModel: ObservableObject {
                 if step == 0 { demoJourney = Journey() }
                 let r = DemoDrive.reading(step, at: now)
                 demoJourney.ingest(r)
+                demoAlert = DemoDrive.cameraDistance(step).map(CameraAlert.demo)
                 sample = DashSample(speed: r.speed, gear: r.gear,
                                     battery: 72, driveTime: now, chargeTime: now,
                                     powerKW: DemoDrive.power(step),
@@ -407,17 +410,25 @@ final class DashModel: ObservableObject {
 
 /// Sample drive for demo mode, about a minute long and repeating: set off, drive with stops, arrive.
 private enum DemoDrive {
-    static let parkedSteps = 4, drivingSteps = 45, arrivedSteps = 10
+    static let parkedSteps = 4, drivingSteps = 56, arrivedSteps = 10
     static var steps: Int { parkedSteps + drivingSteps + arrivedSteps }
     private static let km = 9.6
-    private static let speeds = [0, 18, 32, 49, 55, 52, 40, 22, 0]
-    private static let powers = [0, 38, 22, 15, 9, 6, -12, -18, 0]
+    private static let speeds = [0, 18, 32, 49, 55, 52, 40, 22, 0, 0, 0, 0, 0, 0]
+    private static let powers = [0, 38, 22, 15, 9, 6, -12, -18, 0, 0, 0, 0, 0, 0]
 
     private static func driving(_ step: Int) -> Int? {
         (parkedSteps..<parkedSteps + drivingSteps).contains(step) ? step - parkedSteps : nil
     }
 
     static func power(_ step: Int) -> Int { driving(step).map { powers[$0 % powers.count] } ?? 0 }
+
+    /// Metres to the camera on the middle part of the drive; it only comes closer while moving.
+    static func cameraDistance(_ step: Int) -> Double? {
+        let last = 21
+        guard let i = driving(step), (14...last).contains(i) else { return nil }
+        func travelled(_ range: Range<Int>) -> Double { Double(range.reduce(0) { $0 + speeds[$1 % speeds.count] }) }
+        return 500 * travelled(i..<last) / travelled(14..<last)
+    }
 
     static func reading(_ step: Int, at time: Date) -> Journey.Reading {
         let i = driving(step)

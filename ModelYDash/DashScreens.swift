@@ -108,6 +108,57 @@ struct GlassTabBar: View {
 
 // MARK: - Header (dashboard and vehicle tabs)
 
+/// The phone's own battery: iOS hides the status bar in landscape, so the app shows it.
+@MainActor
+final class PhoneBattery: ObservableObject {
+    /// 0–100, or nil when iOS does not report it (the simulator).
+    @Published private(set) var percent: Int?
+    @Published private(set) var charging = false
+
+    init() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        read()
+    }
+
+    func read() {
+        let level = UIDevice.current.batteryLevel
+        // "uiPhoneBattery" (0–1) can be passed as a launch argument (screenshots in the simulator).
+        let shown = level >= 0 ? level : UserDefaults.standard.float(forKey: "uiPhoneBattery")
+        percent = level >= 0 || shown > 0 ? Int((shown * 100).rounded()) : nil
+        charging = [.charging, .full].contains(UIDevice.current.batteryState)
+    }
+}
+
+struct PhoneBatteryLabel: View {
+    @StateObject private var battery = PhoneBattery()
+
+    private var low: Bool { !battery.charging && (battery.percent ?? 100) <= 20 }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1.5).fill(low ? Theme.alert : Theme.regen)
+                    .frame(width: 7, height: 13 * CGFloat(battery.percent ?? 0) / 100)
+                    .frame(width: 7, height: 13, alignment: .bottom)
+                    .padding(.leading, 2)
+                RoundedRectangle(cornerRadius: 3).stroke(Theme.secondary, lineWidth: 1).frame(width: 11, height: 17)
+            }
+            if battery.charging {
+                Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundColor(Theme.regen)
+            }
+            Text(battery.percent.map { "\($0)%" } ?? "—")
+                .font(Theme.display(15)).foregroundColor(low ? Theme.alert : Theme.text)
+        }
+        .fixedSize()
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)
+            .receive(on: RunLoop.main)) { _ in battery.read() }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)
+            .receive(on: RunLoop.main)) { _ in battery.read() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("手機電量 \(battery.percent.map { "\($0)%" } ?? "未知")\(battery.charging ? "，充電中" : "")")
+    }
+}
+
 struct DashHeader: View {
     @ObservedObject var model: DashModel
     let carName: String
@@ -143,7 +194,8 @@ struct DashHeader: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("點一下到設定修改名稱")
-                Spacer()
+                Spacer(minLength: 4)
+                PhoneBatteryLabel()
                 RotateButton(orientation: $orientation, wide: wide)
                 Button(action: model.busy ? stop : connect) {
                     Text(model.busy ? "停止" : "連線")
@@ -182,7 +234,20 @@ struct DashboardScreen: View {
     /// Progress on the navigation route, drawn as a scroll while there is one.
     var journey = Journey()
 
+    /// The tab bar is hidden; its room goes to the scroll (and, in landscape, to the ring).
+    var expanded = false
+    var connected = true
+
+    /// Height kept free for the tab bar. `body` always gets the full height and leaves this out itself,
+    /// so hiding the bar changes sizes once, in one animation.
+    static func barRoom(wide: Bool) -> CGFloat { wide ? 62 : 76 }
+
     private var travelling: Bool { journey.phase != .none }
+
+    private func scroll(height: CGFloat) -> JourneyScroll {
+        JourneyScroll(journey: journey, s: s, height: height, following: expanded, connected: connected,
+                      alert: camera != nil)
+    }
 
     /// Current speed is above the camera's limit plus the tolerance (not judged for cameras with a
     /// doubtful position).
@@ -192,41 +257,41 @@ struct DashboardScreen: View {
 
     var body: some View {
         GeometryReader { geo in
+            let room = Self.barRoom(wide: wide)
+            let base = geo.size.height - room
             if wide {
-                // Left: power ring with speed. Right, under the connect button: battery, camera, tiles.
-                let ring = min(geo.size.height - 6, geo.size.width * 0.42)
+                // Left: power ring with speed. Right, under the connect button: battery, scroll, tiles.
+                let height = expanded ? geo.size.height : base
+                let ring = min(height - 6, geo.size.width * 0.42)
                 HStack(alignment: .center, spacing: 24) {
                     PowerRing(s: s, size: ring, overLimit: overLimit)
                     VStack(spacing: 10) {
                         BatteryStrip(s: s)
-                        if travelling {
-                            // No height for everything: a camera alert takes the place of the tiles.
-                            JourneyScroll(journey: journey, s: s, height: min(110, max(76, geo.size.height - 56 - 64 - 40)))
-                            ZStack {
-                                InfoTiles(s: s, trip: trip, showsRoute: false).opacity(camera == nil ? 1 : 0)
-                                if camera != nil { cameraSlot }
-                            }
-                        } else {
-                            cameraSlot
-                            InfoTiles(s: s, trip: trip)
+                        // No height for everything: a camera alert takes the place of the tiles.
+                        scroll(height: min(110, max(76, base - 56 - 64 - 40)) + (expanded ? room : 0))
+                        ZStack {
+                            InfoTiles(s: s, trip: trip, showsRoute: !travelling).opacity(camera == nil ? 1 : 0)
+                            if camera != nil { cameraSlot }
                         }
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: 460)
                 }
+                .frame(height: height)
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 // Battery 64 + camera 44 + tiles 74 + spacing.
                 // The scroll is lower on short phones, so the speed stays large.
-                let scroll: CGFloat = travelling ? (geo.size.height < 560 ? 84 : 106) : 0
-                let free = geo.size.height - 64 - 44 - 74 - 40 - (travelling ? scroll - 16 : 0)
-                let ring = max(travelling ? 160 : 180, min(geo.size.width, free))
+                let low: CGFloat = base < 560 ? 84 : 106
+                let ring = max(160, min(geo.size.width, base - 64 - 44 - 74 - 40 - (low - 16)))
                 VStack(spacing: 10) {
                     BatteryStrip(s: s)
                     cameraSlot
                     PowerRing(s: s, size: ring, overLimit: overLimit)
-                    if travelling { JourneyScroll(journey: journey, s: s, height: scroll) }
+                    scroll(height: low + (expanded ? room : 0))
+                        // Edge to edge while the tab bar is hidden (the content is inset by 20).
+                        .padding(.horizontal, expanded ? -20 : 0)
                     InfoTiles(s: s, trip: trip, showsRoute: !travelling)
                     Spacer(minLength: 0)
                 }
@@ -695,6 +760,7 @@ struct SettingsScreen: View {
     @Binding var overLimitLine: String
     @Binding var carName: String
     @Binding var backgroundReading: Bool
+    @Binding var autoHideTabs: Bool
     let lowPower: Bool
     let locationDenied: Bool
     let done: () -> Void
@@ -747,6 +813,15 @@ struct SettingsScreen: View {
                     }
                     Text(model.message).font(.footnote).foregroundColor(Theme.text)
                     Text("只申請 Vehicle Monitor。請先停在 P 檔，備妥原廠卡片，依中控提示確認。若車輛拒絕唯讀角色，不改用車主或駕駛權限。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                }
+
+                section("顯示") {
+                    Toggle(isOn: $autoHideTabs) {
+                        Text("自動收合底部標籤").font(Theme.body).foregroundColor(Theme.text)
+                    }
+                    .tint(Theme.accent)
+                    Text("在儀表頁 5 秒沒有觸碰螢幕，就收起底部標籤並放大旅程畫卷；點一下畫面會再出現。")
                         .font(.footnote).foregroundColor(Theme.secondary)
                 }
 

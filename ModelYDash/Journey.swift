@@ -123,9 +123,11 @@ struct Journey: Equatable {
 /// Must match ROAD in Checks/build_scroll.py.
 enum JourneyRoad {
     static let points: [(x: Double, y: Double)] =
-        [(0.00, 0.90), (0.18, 0.84), (0.34, 0.92), (0.52, 0.77), (0.68, 0.82), (0.86, 0.60), (1.00, 0.58)]
+        [(0.00, 0.93), (0.10, 0.885), (0.24, 0.90), (0.38, 0.86), (0.50, 0.90), (0.64, 0.87), (0.80, 0.885), (1.00, 0.90)]
     /// Where the figure stands at 0 % and 100 %.
-    static let start = 0.07, end = 0.86
+    static let start = 0.21, end = 0.835
+    /// Where it meditates, beside the steps of the bamboo house, while there is no journey.
+    static let rest = 0.265
 
     static func x(at fraction: Double) -> Double { start + (end - start) * min(max(fraction, 0), 1) }
 
@@ -135,5 +137,141 @@ enum JourneyRoad {
             return a.y + (b.y - a.y) * t * t * (3 - 2 * t)
         }
         return points[points.count - 1].y
+    }
+}
+
+/// How long the figure has been busy with something, and when it stopped. Reading starts when a camera
+/// alert appears and ends once the camera is passed, but lasts a few seconds at least; sword practice
+/// lasts as long as the car stands still.
+struct Spell: Equatable {
+    var minimum: TimeInterval = 0
+    private(set) var since: Date?
+    private(set) var until: Date?
+
+    static let reading = Spell(minimum: 4)
+
+    mutating func update(active: Bool, at now: Date) {
+        if active {
+            // Another camera while still reading: carry on with the same book.
+            if since == nil || until.map({ $0 <= now }) == true { since = now }
+            until = nil
+        } else if let since, until == nil {
+            until = max(now, since.addingTimeInterval(minimum))
+        }
+    }
+}
+
+/// Which sprite to show when. Frame numbers follow the order in Checks/build_traveler.py.
+enum TravelerPose {
+    enum Motion { case walking, standing, seated }
+
+    static let tick = 0.14
+    private static let salute = [0, 1, 2, 2, 3, 4, 4, 4, 3, 2, 1]
+    private static let finish = [9, 18, 1, 2, 3, 4, 4, 4, 3, 2, 1, 0]
+    /// Punch from the wide stance, back foot closes in, front foot strides out.
+    private static let walk = [6, 7, 8, 8, 9, 10, 11, 12, 13]
+    private static let gestureStep = 0.22
+    /// The figure walks the last stretch before the closing salute.
+    private static let lastSteps = 1.2
+
+    /// Standing up, then taking out and opening the book; the reverse when the camera is passed.
+    private static let openBook = [0, 2, 19, 20, 21]
+    private static let closeBook = [21, 20, 19, 2, 0]
+    /// Every second frame lifts a foot; a page turns at the end.
+    private static let readWalking = [21, 25, 21, 29, 21, 25, 21, 29, 22, 27, 24, 29]
+    private static let readStanding = [21, 21, 21, 21, 21, 21, 21, 21, 21, 22, 23, 24]
+    private static let bookStep = 0.17, readStep = 0.24
+
+    /// The frame of the reading movement, or nil when the figure is not reading.
+    static func reading(_ spell: Spell, walking: Bool, at now: Date, still: Bool) -> Int? {
+        guard let since = spell.since else { return nil }
+        if let until = spell.until, now >= until {
+            let i = Int(now.timeIntervalSince(until) / bookStep)
+            return !still && i < closeBook.count ? closeBook[i] : nil
+        }
+        if still { return 21 }
+        let t = max(0, now.timeIntervalSince(since))
+        let i = Int(t / bookStep)
+        if i < openBook.count { return openBook[i] }
+        let frames = walking ? readWalking : readStanding
+        return frames[Int(t / readStep) % frames.count]
+    }
+
+    static func frame(_ journey: Journey, motion: Motion, spell: Spell = .reading, training: Bool = false,
+                      at now: Date, still: Bool) -> Int {
+        // The salute on arrival is not interrupted by a camera near the destination.
+        if journey.phase != .arrived,
+           let frame = reading(spell, walking: motion == .walking, at: now, still: still) { return frame }
+        // Hand seal: the swords are out.
+        if training && journey.phase == .travelling && motion == .standing { return still ? 0 : 33 }
+        if still {
+            if journey.phase == .arrived { return 2 }
+            switch motion {
+            case .walking: return 8
+            case .standing: return 0
+            case .seated: return 14
+            }
+        }
+        let t = max(0, now.timeIntervalSince(journey.since))
+        if journey.phase == .arrived {
+            if t < lastSteps { return cycle(walk, tick, now) }
+            let i = Int((t - lastSteps) / gestureStep)
+            return i < finish.count ? finish[i] : idle(now)
+        }
+        let i = Int(t / gestureStep)
+        if i < salute.count { return salute[i] }
+        switch motion {
+        case .walking: return cycle(walk, tick, now)
+        case .standing: return idle(now)
+        case .seated: return cycle([14, 15, 16, 17], 0.6, now)
+        }
+    }
+
+    private static func cycle(_ frames: [Int], _ step: Double, _ now: Date) -> Int {
+        frames[Int(now.timeIntervalSinceReferenceDate / step) % frames.count]
+    }
+
+    /// Standing, with a blink every few seconds.
+    private static func idle(_ now: Date) -> Int {
+        now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.4) < 0.18 ? 5 : 0
+    }
+}
+
+/// The two swords the figure sends out while the car waits (a red light). They leave from its hands,
+/// sweep the whole scroll in a figure of eight, passing far behind and close in front, and come back
+/// when the car moves on.
+enum FlyingSword {
+    struct Pose {
+        /// In the scroll's width and height.
+        var x, y: Double
+        /// Nearer is larger; above `front` it passes before the figure.
+        var scale: Double
+        var opacity: Double
+        var inFront: Bool { scale > 1 }
+    }
+
+    static let round = 5.5, leaving = 1.4, returning = 0.8
+    /// Wait before the swords leave, so a short stop does not start a practice.
+    static let pause = 0.8
+
+    /// Nil when the sword is not out. `home` is the figure's hands, in the scroll's width and height.
+    static func pose(_ index: Int, spell: Spell, home: (x: Double, y: Double), at now: Date) -> Pose? {
+        guard let since = spell.since else { return nil }
+        let t = now.timeIntervalSince(since) - pause
+        // How long it had been out when the car moved on.
+        let out = spell.until.map { min(t, $0.timeIntervalSince(since) - pause) } ?? t
+        guard out > 0 else { return nil }
+        var reach = smooth(out / leaving)
+        if let until = spell.until, now > until { reach *= 1 - smooth(now.timeIntervalSince(until) / returning) }
+        guard reach > 0 else { return nil }
+        let a = 2 * Double.pi * (t / round + Double(index) / 2) + 0.6
+        let far = (x: 0.5 + 0.45 * cos(a), y: 0.46 + 0.24 * sin(2 * a))
+        return Pose(x: home.x + (far.x - home.x) * reach, y: home.y + (far.y - home.y) * reach,
+                    scale: (1 + 0.4 * sin(a)) * (0.5 + 0.5 * reach), opacity: min(1, reach * 5))
+    }
+
+    private static func smooth(_ v: Double) -> Double {
+        let t = min(max(v, 0), 1)
+        return t * t * (3 - 2 * t)
     }
 }

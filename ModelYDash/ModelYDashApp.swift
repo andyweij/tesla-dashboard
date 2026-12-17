@@ -95,8 +95,24 @@ struct DashboardView: View {
     @Environment(\.scenePhase) private var phase
     // "uiTab" / "uiDemo" can be passed as launch arguments (used for automated screenshots).
     @State private var tab = DashTab(rawValue: UserDefaults.standard.string(forKey: "uiTab") ?? "") ?? .dash
+    /// Hide the tab bar on the dashboard after a few seconds without a touch.
+    @AppStorage("autoHideTabs") private var autoHideTabs = true
+    @State private var barHidden = false
+    /// Counts touches; each one restarts the wait before the tab bar hides.
+    @State private var touches = 0
     // Set when going to the background ended a connection; reconnects on return to the app.
     @State private var resumeOnActive = false
+
+    private static let hideAfter: UInt64 = 5
+
+    private struct HideTimer: Equatable {
+        var touches: Int, tab: DashTab, enabled: Bool, active: Bool
+    }
+
+    private func showBar() {
+        guard barHidden else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { barHidden = false }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -105,12 +121,30 @@ struct DashboardView: View {
                 Theme.background.ignoresSafeArea()
                 content(wide: wide, size: geo.size)
                     .padding(.horizontal, wide ? 28 : 20)
-                    .padding(.bottom, wide ? 70 : 84)
+                    // The dashboard lays itself out around the tab bar, which may be hidden.
+                    .padding(.bottom, 8 + (tab == .dash ? 0 : DashboardScreen.barRoom(wide: wide)))
                     .frame(maxWidth: tab == .settings ? 620 : 920)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 GlassTabBar(selection: $tab)
                     .padding(.bottom, wide ? 4 : 8)
+                    // Fades in place: while sliding in, a quick second tap would miss it.
+                    .opacity(barHidden ? 0 : 1)
+                    .allowsHitTesting(!barHidden)
+                    .accessibilityHidden(barHidden)
             }
+            // Any touch on the dashboard brings the tab bar back; buttons keep working as usual.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in showBar() }
+                    .onEnded { _ in touches += 1 },
+                including: tab == .dash ? .all : .subviews)
+        }
+        .task(id: HideTimer(touches: touches, tab: tab, enabled: autoHideTabs, active: phase == .active)) {
+            showBar()
+            guard autoHideTabs, tab == .dash, phase == .active, !UIAccessibility.isVoiceOverRunning else { return }
+            try? await Task.sleep(nanoseconds: Self.hideAfter * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { barHidden = true }
         }
         .tint(Theme.accent)
         .onAppear {
@@ -189,7 +223,7 @@ struct DashboardView: View {
             SettingsScreen(model: model, vin: $vin, orientation: $orientation,
                            cameras: cameras, cameraAlerts: $cameraAlerts, cameraVoice: $cameraVoice,
                            tolerance: $tolerance, overLimitLine: $overLimitLine,
-                           carName: $carName, backgroundReading: $backgroundReading,
+                           carName: $carName, backgroundReading: $backgroundReading, autoHideTabs: $autoHideTabs,
                            lowPower: lowPower, locationDenied: keeper.denied) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { tab = .dash }
             }
@@ -205,11 +239,13 @@ struct DashboardView: View {
                                connect: connect, stop: stop)
                     if tab == .dash {
                         DashboardScreen(s: shown, wide: wide, size: size,
-                                        camera: model.state == .demo ? CameraMonitor.demoAlert : cameras.alert,
+                                        camera: model.state == .demo ? model.demoAlert : cameras.alert,
                                         gpsSpeed: cameras.gpsSpeed,
                                         trip: model.state == .demo ? model.demoTrips.current : model.trips.current,
                                         tolerance: tolerance,
-                                        journey: model.journey)
+                                        journey: model.journey,
+                                        expanded: barHidden,
+                                        connected: model.state == .live || model.state == .demo)
                     } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
                     } else {
