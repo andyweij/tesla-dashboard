@@ -269,7 +269,7 @@ struct JourneyScroll: View {
             }
         }
         .lineLimit(1)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 10)
         .padding(.top, 5)
     }
 
