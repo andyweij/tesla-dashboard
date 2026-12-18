@@ -320,7 +320,7 @@ enum FlyingSword {
     static let pause = 0.8
 
     /// Nil when the sword is not out. `home` is the figure's hands, in the scroll's width and height.
-    static func pose(_ index: Int, spell: Spell, home: (x: Double, y: Double), at now: Date) -> Pose? {
+    static func pose(_ index: Int, of count: Int = 2, spell: Spell, home: (x: Double, y: Double), at now: Date) -> Pose? {
         guard let since = spell.since else { return nil }
         let t = now.timeIntervalSince(since) - pause
         // How long it had been out when the car moved on.
@@ -329,7 +329,8 @@ enum FlyingSword {
         var reach = smooth(out / leaving)
         if let until = spell.until, now > until { reach *= 1 - smooth(now.timeIntervalSince(until) / returning) }
         guard reach > 0 else { return nil }
-        let a = 2 * Double.pi * (t / round + Double(index) / 2) + 0.6
+        // Spread evenly round the circuit.
+        let a = 2 * Double.pi * (t / round + Double(index) / Double(max(count, 1))) + 0.6
         let far = (x: 0.5 + 0.45 * cos(a), y: 0.46 + 0.24 * sin(2 * a))
         return Pose(x: home.x + (far.x - home.x) * reach, y: home.y + (far.y - home.y) * reach,
                     scale: (1 + 0.4 * sin(a)) * (0.5 + 0.5 * reach), opacity: min(1, reach * 5))

@@ -1,11 +1,11 @@
-"""Builds A-Liang, who travels the scroll when the city-wall background is chosen, from the owner's pictures.
+"""Builds Chen Ping'an (in red), who travels the scroll when the city-wall background is chosen, from the owner's pictures.
 
     python3 Checks/build_hero.py <standing> <meditating> <riding a sword>
 
 Each picture is a square with a transparent background; the white sticker border round the figure is
 removed. The figure is cut to its bounds and scaled to
-360 px high. The sword in the third picture points left, so it is mirrored to fly towards the destination
-(the app mirrors it back on the way home).
+360 px high. In the third picture he faces right with the sword's tip trailing behind, so it is used as it
+is to fly towards the destination (the app mirrors it on the way home).
 Output in Assets.xcassets: HeroStanding, HeroSeated, HeroFlying.
 """
 import json, sys
@@ -39,7 +39,7 @@ def unstick(picture):
 
 
 for name, path, mirror in [('HeroStanding', sys.argv[1], False), ('HeroSeated', sys.argv[2], False),
-                           ('HeroFlying', sys.argv[3], True)]:
+                           ('HeroFlying', sys.argv[3], False)]:
     picture = unstick(Image.open(path).convert('RGBA'))
     alpha = np.asarray(picture)[..., 3]
     ys, xs = np.nonzero(alpha > 12)

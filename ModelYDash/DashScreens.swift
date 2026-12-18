@@ -255,6 +255,13 @@ struct DashboardScreen: View {
         camera?.isOverLimit(speed: s.speed.map(Double.init) ?? gpsSpeed, tolerance: tolerance) ?? false
     }
 
+    /// With the picture behind the dashboard (no route) the speed is see-through, and it steps aside
+    /// once the tab bar hides. It stays in full while a speed camera is ahead.
+    private var ringOpacity: Double {
+        if travelling || camera != nil || overLimit { return 1 }
+        return expanded ? 0 : 0.6
+    }
+
     var body: some View {
         GeometryReader { geo in
             let room = Self.barRoom(wide: wide)
@@ -264,7 +271,7 @@ struct DashboardScreen: View {
                 let height = expanded ? geo.size.height : base
                 let ring = min(height - 6, geo.size.width * 0.42)
                 HStack(alignment: .center, spacing: 24) {
-                    PowerRing(s: s, size: ring, overLimit: overLimit)
+                    PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity))
                     VStack(spacing: 10) {
                         BatteryStrip(s: s)
                         // No height for everything: a camera alert takes the place of the tiles.
@@ -291,7 +298,7 @@ struct DashboardScreen: View {
                 VStack(spacing: 10) {
                     BatteryStrip(s: s)
                     cameraSlot
-                    PowerRing(s: s, size: ring, overLimit: overLimit)
+                    PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity))
                     if travelling {
                         scroll(height: low + (expanded ? room : 0))
                             // Edge to edge while the tab bar is hidden (the content is inset by 20).
@@ -390,6 +397,17 @@ struct BatteryStrip: View {
         .frame(height: arrival == nil ? 8 : 28)
         // With the estimate below it, the bar itself stays level with the figures beside it.
         .padding(.top, arrival == nil ? 0 : 14)
+    }
+}
+
+private struct RingFade: ViewModifier {
+    let opacity: Double
+    func body(content: Content) -> some View {
+        content
+            .opacity(opacity)
+            .scaleEffect(opacity == 0 ? 0.94 : 1)
+            .accessibilityHidden(opacity == 0)
+            .animation(.easeInOut(duration: 0.6), value: opacity)
     }
 }
 
@@ -1243,7 +1261,7 @@ private struct BackdropSettings: View {
         }
         .pickerStyle(.segmented)
         Text(backdrop == .wall
-             ? "夜裡的城頭，阿良獨守城頭；畫面會換成深色。導航時畫卷上的角色也換成阿良，行車時御劍而行。"
+             ? "夜裡的城頭，陳平安獨守城頭；畫面會換成深色。導航時畫卷上的角色也換成陳平安，行車時御劍而行。"
              : "竹樓前打坐；導航時由小書生在畫卷上趕路。")
             .font(.footnote).foregroundColor(Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)

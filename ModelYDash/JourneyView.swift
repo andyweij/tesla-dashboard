@@ -195,15 +195,17 @@ struct JourneyScroll: View {
         return TimelineView(.animation(minimumInterval: 1 / 30, paused: idle)) { tick in
             Canvas { context, size in
                 guard !idle else { return }
-                for (index, name) in ["SwordBlue", "SwordGreen"].enumerated() {
+                let swords = FlyingSword.blades(hero: backdrop.hero)
+                for (index, sword) in swords.enumerated() {
                     func pose(_ ago: Double) -> FlyingSword.Pose? {
-                        FlyingSword.pose(index, spell: practice, home: home, at: tick.date.addingTimeInterval(-ago))
+                        FlyingSword.pose(index, of: swords.count, spell: practice, home: home,
+                                         at: tick.date.addingTimeInterval(-ago))
                     }
                     func point(_ p: FlyingSword.Pose) -> CGPoint { CGPoint(x: size.width * CGFloat(p.x), y: size.height * CGFloat(p.y)) }
                     guard let now = pose(0), now.inFront == inFront, let before = pose(0.03) else { continue }
-                    let length = framing.figure * 0.46 * CGFloat(now.scale)
+                    let length = framing.figure * 0.62 * CGFloat(now.scale)
                     // A trail of light that thins out behind the sword.
-                    let tint = index == 0 ? Color(light: 0x4F9FD8, dark: 0x8CCBF2) : Color(light: 0x35A98A, dark: 0x7FDCC0)
+                    let tint = sword.trail
                     var last = point(now)
                     for i in 1...12 {
                         guard let p = pose(Double(i) * 0.035) else { break }
@@ -213,7 +215,7 @@ struct JourneyScroll: View {
                         line.addLine(to: next)
                         let fade = 1 - Double(i) / 13
                         context.stroke(line, with: .color(tint.opacity(0.5 * fade * now.opacity)),
-                                       style: StrokeStyle(lineWidth: length * 0.11 * CGFloat(fade), lineCap: .round))
+                                       style: StrokeStyle(lineWidth: length * 0.08 * CGFloat(fade), lineCap: .round))
                         last = next
                     }
                     let a = point(before), b = point(now)
@@ -221,7 +223,7 @@ struct JourneyScroll: View {
                     layer.opacity = now.opacity
                     layer.translateBy(x: b.x, y: b.y)
                     layer.rotate(by: .radians(atan2(Double(b.y - a.y), Double(b.x - a.x))))
-                    layer.draw(Image(name), in: CGRect(x: -length / 2, y: -length / 7, width: length, height: length * 2 / 7))
+                    layer.draw(Image(sword.image), in: CGRect(x: -length / 2, y: -length * 1.5 / 7, width: length, height: length * 3 / 7))
                 }
             }
         }
@@ -236,7 +238,7 @@ struct JourneyScroll: View {
         }
     }
 
-    /// A-Liang, in the same box as the scholar's frames and with his feet on the same line: rides his
+    /// Chen Ping'an, in the same box as the scholar's frames and with his feet on the same line: rides his
     /// sword while the car moves, meditates in P, otherwise stands.
     private func hero(height: CGFloat) -> some View {
         let width = height * TravelerSheet.size.width / TravelerSheet.size.height
@@ -356,7 +358,7 @@ enum Backdrop: String, CaseIterable, Identifiable {
     var seat: CGPoint? { self == .bamboo ? CGPoint(x: 385, y: 1740) : nil }
     /// A night picture: the dashboard turns dark while it shows.
     var night: Bool { self == .wall }
-    /// A-Liang travels the scroll in place of the little scholar.
+    /// Chen Ping'an travels the scroll in place of the little scholar.
     var hero: Bool { self == .wall }
     /// The colour the picture fades into behind the dashboard.
     var haze: Color { self == .wall ? Color(red: 0.03, green: 0.06, blue: 0.09) : Theme.background }
@@ -434,6 +436,21 @@ struct HomeBackdrop: View {
         }
         .frame(width: height * TravelerSheet.size.width / TravelerSheet.size.height, height: height)
     }
+}
+
+extension FlyingSword {
+    struct Blade {
+        let image: String
+        let trail: Color
+    }
+
+    static let chuyi = Blade(image: "SwordChuyi", trail: Color(light: 0x2E3A3F, dark: 0x9FB4BC))
+    static let shiwu = Blade(image: "SwordShiwu", trail: Color(light: 0x8FA9C4, dark: 0xE4EEF6))
+    static let cage = Blade(image: "SwordCage", trail: Color(light: 0xA9822F, dark: 0xD9B266))
+    static let silver = Blade(image: "SwordSilver", trail: Color(light: 0x6FA3B8, dark: 0xB7E1EE))
+
+    /// 初一 and 十五 round the scholar; on the city wall Chen Ping'an has four out at once.
+    static func blades(hero: Bool) -> [Blade] { hero ? [chuyi, shiwu, cage, silver] : [chuyi, shiwu] }
 }
 
 /// A soft wash of paper behind the scroll's figures, so they read over the ink.

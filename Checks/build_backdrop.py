@@ -6,7 +6,7 @@ Both pictures are 1125 x 2000.
 - Bamboo house: used as it is in light mode. Dark mode gets a dimmed, slightly cooler night version in
   which the lanterns and lit windows keep their glow. HomeBackdrop in JourneyView.swift places the
   meditating figure at Backdrop.bamboo's seat, on the stone path in front of the house.
-- City wall: a night picture with A-Liang already standing on the wall; the same in both modes (the
+- City wall: a night picture with Chen Ping'an already standing on the wall; the same in both modes (the
   dashboard switches to dark while it shows).
 Output in Assets.xcassets: HomeBackdrop (light and dark), WallBackdrop.
 """
