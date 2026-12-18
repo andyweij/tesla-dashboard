@@ -255,16 +255,22 @@ struct JourneyScroll: View {
                     number(journey.remainingKm.map { String(format: "%.1f", $0) } ?? "—", "km").padding(.leading, 5)
                     // On the left with the rest: the figure ends its walk at the right.
                     number("\(Int((journey.fraction * 100).rounded(.down)))", "%").padding(.leading, 5)
+                    // Same row as the rest, so nothing sits over the painting.
+                    if let percent = s.navArrivalPercent { detail("抵達", "\(percent)", "%", Theme.text).padding(.leading, 8) }
+                    if let delay = s.navDelayMinutes { detail("塞車", "+\(delay)", "分", Theme.warning).padding(.leading, 6) }
                 }
             }
-            if journey.phase == .travelling, s.navArrivalPercent != nil || s.navDelayMinutes != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    if let percent = s.navArrivalPercent { detail("抵達", "\(percent)", "%", Theme.text) }
-                    if let delay = s.navDelayMinutes { detail("塞車", "+\(delay)", "分", Theme.warning) }
-                }
-            }
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(
+                // A soft wash of paper keeps the figures legible over the ink.
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Theme.background.opacity(0.78))
+                    .blur(radius: 3)
+            )
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 4)
         .padding(.top, 5)
     }
 
