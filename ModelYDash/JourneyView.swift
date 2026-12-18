@@ -91,6 +91,7 @@ struct JourneyScroll: View {
     var connected = true
     /// A speed-camera alert is showing.
     var alert = false
+    @AppStorage(Backdrop.storageKey) private var backdrop = Backdrop.bamboo
     @State private var spell = Spell.reading
     @State private var practice = Spell()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -230,6 +231,39 @@ struct JourneyScroll: View {
     }
 
     private func figure(height: CGFloat) -> some View {
+        Group {
+            if backdrop.hero { hero(height: height) } else { scholar(height: height) }
+        }
+    }
+
+    /// A-Liang, in the same box as the scholar's frames and with his feet on the same line: rides his
+    /// sword while the car moves, meditates in P, otherwise stands.
+    private func hero(height: CGFloat) -> some View {
+        let width = height * TravelerSheet.size.width / TravelerSheet.size.height
+        let feet = height * TravelerSheet.feet
+        return TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion || motion != .walking)) { tick in
+            let t = tick.date.timeIntervalSinceReferenceDate
+            Group {
+                switch motion {
+                case .walking:
+                    // Hovers above the road on the sword, rising and falling gently.
+                    Image("HeroFlying").resizable().interpolation(.high).scaledToFit()
+                        .frame(height: feet * 0.95)
+                        .offset(y: -feet * 0.08 + (reduceMotion ? 0 : CGFloat(sin(t * 2.4)) * feet * 0.03))
+                case .seated:
+                    Image("HeroSeated").resizable().interpolation(.high).scaledToFit().frame(height: feet * 0.78)
+                case .standing:
+                    Image("HeroStanding").resizable().interpolation(.high).scaledToFit().frame(height: feet)
+                }
+            }
+            .frame(width: width, height: feet, alignment: .bottom)
+            .frame(width: width, height: height, alignment: .top)
+        }
+        .transaction { $0.animation = nil }
+        .frame(width: width, height: height)
+    }
+
+    private func scholar(height: CGFloat) -> some View {
         // A fixed start date: the dashboard redraws four times a second, which must not restart the clock.
         TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: TravelerPose.tick)) { tick in
             let index = TravelerPose.frame(journey, motion: motion, spell: spell, training: training, at: tick.date, still: reduceMotion)
@@ -311,33 +345,58 @@ struct JourneyScroll: View {
 
 /// With no route: the owner's bamboo-house painting fills the dashboard, and the figure meditates on
 /// the stones in front of the house. Paper-coloured haze keeps the speed and the cards readable.
+/// The picture on the dashboard while there is no route, chosen in Settings.
+enum Backdrop: String, CaseIterable, Identifiable {
+    case bamboo, wall
+    static let storageKey = "backdrop"
+    var id: String { rawValue }
+    var label: String { self == .bamboo ? "竹樓" : "城頭" }
+    var image: String { self == .bamboo ? "HomeBackdrop" : "WallBackdrop" }
+    /// Where the meditating figure's feet go, in picture pixels; nil when the picture has its own figure.
+    var seat: CGPoint? { self == .bamboo ? CGPoint(x: 385, y: 1740) : nil }
+    /// A night picture: the dashboard turns dark while it shows.
+    var night: Bool { self == .wall }
+    /// A-Liang travels the scroll in place of the little scholar.
+    var hero: Bool { self == .wall }
+    /// The colour the picture fades into behind the dashboard.
+    var haze: Color { self == .wall ? Color(red: 0.03, green: 0.06, blue: 0.09) : Theme.background }
+}
+
+/// The chosen picture behind the dashboard while there is no route. Before a connection the whole
+/// picture shows, centred; once connected it settles lower and larger, fading out behind the dashboard.
 struct HomeBackdrop: View {
-    /// The painting's size in pixels, and where the figure's feet go on it.
+    /// The pictures' size in pixels.
     static let size = CGSize(width: 1125, height: 2000)
-    static let seat = CGPoint(x: 410, y: 1735)
     static let figure: CGFloat = 125
     let wide: Bool
+    var choice = Backdrop.bamboo
+    /// Connected (or showing demo data): the dashboard is in front of the picture.
+    var live = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
             let box = geo.size
-            // Portrait: fills the screen, kept at the bottom. Landscape: on the right, foot of the picture
-            // in view, while the dashboard sits on plain paper to the left.
-            let scale = wide ? box.width * 0.64 / Self.size.width
-                             : max(box.width / Self.size.width, box.height / Self.size.height)
+            let fill = max(box.width / Self.size.width, box.height / Self.size.height)
+            // Portrait: fills the screen, a little closer once connected. Landscape: the whole picture,
+            // centred; once connected on the right, foot of the picture in view, the dashboard on the left.
+            let scale = wide ? (live ? box.width * 0.64 / Self.size.width : box.height / Self.size.height)
+                             : fill * (live ? 1.08 : 1)
             let picture = CGSize(width: Self.size.width * scale, height: Self.size.height * scale)
-            let origin = CGPoint(x: wide ? box.width - picture.width : (box.width - picture.width) / 2,
-                                 y: wide ? min(0, box.height * 0.86 - Self.seat.y * scale) : box.height - picture.height)
+            let anchor = choice.seat?.y ?? 1500
+            let origin = CGPoint(x: wide && live ? box.width - picture.width : (box.width - picture.width) / 2,
+                                 y: wide ? (live ? min(0, box.height * 0.86 - anchor * scale) : 0) : box.height - picture.height)
             let height = Self.figure * scale
             ZStack(alignment: .topLeading) {
-                Theme.background
-                Image("HomeBackdrop").resizable()
+                choice.haze
+                Image(choice.image).resizable()
                     .frame(width: picture.width, height: picture.height)
                     .offset(x: origin.x, y: origin.y)
-                figure(height: height)
-                    .offset(x: origin.x + Self.seat.x * scale - height * TravelerSheet.size.width / TravelerSheet.size.height / 2,
-                            y: origin.y + Self.seat.y * scale - height * TravelerSheet.feet)
+                if let seat = choice.seat {
+                    figure(height: height)
+                        .offset(x: origin.x + seat.x * scale - height * TravelerSheet.size.width / TravelerSheet.size.height / 2,
+                                y: origin.y + seat.y * scale - height * TravelerSheet.feet)
+                }
                 haze
             }
             .frame(width: box.width, height: box.height, alignment: .topLeading)
@@ -347,9 +406,13 @@ struct HomeBackdrop: View {
     }
 
     private var haze: some View {
-        let paper = Theme.background
+        let paper = choice.haze
         return ZStack {
-            if wide {
+            if !live {
+                // Only behind the header, so the whole picture shows.
+                LinearGradient(colors: [paper.opacity(0.85), paper.opacity(0)], startPoint: .top,
+                               endPoint: UnitPoint(x: 0.5, y: wide ? 0.3 : 0.16))
+            } else if wide {
                 LinearGradient(stops: [.init(color: paper, location: 0), .init(color: paper, location: 0.40),
                                        .init(color: paper.opacity(0.75), location: 0.55), .init(color: paper.opacity(0), location: 0.78)],
                                startPoint: .leading, endPoint: .trailing)

@@ -92,6 +92,7 @@ struct DashboardView: View {
     @AppStorage("carName") private var carName = "Model Y"
     @AppStorage("localDashboardVIN") private var vin = ""
     @AppStorage(OrientationChoice.storageKey) private var orientation = OrientationChoice.auto
+    @AppStorage(Backdrop.storageKey) private var backdropChoice = Backdrop.bamboo
     @Environment(\.scenePhase) private var phase
     // "uiTab" / "uiDemo" can be passed as launch arguments (used for automated screenshots).
     @State private var tab = DashTab(rawValue: UserDefaults.standard.string(forKey: "uiTab") ?? "") ?? .dash
@@ -122,7 +123,8 @@ struct DashboardView: View {
             ZStack(alignment: .bottom) {
                 Theme.background.ignoresSafeArea()
                 if backdrop {
-                    HomeBackdrop(wide: wide).ignoresSafeArea().transition(.opacity)
+                    HomeBackdrop(wide: wide, choice: backdropChoice, live: live)
+                        .ignoresSafeArea().transition(.opacity)
                 }
                 content(wide: wide, size: geo.size)
                     .environment(\.onBackdrop, backdrop)
@@ -139,6 +141,7 @@ struct DashboardView: View {
                     .accessibilityHidden(barHidden)
             }
             .animation(.easeInOut(duration: 0.8), value: backdrop)
+            .animation(.easeInOut(duration: 1.1), value: live)
             // Any touch on the dashboard brings the tab bar back; buttons keep working as usual.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
@@ -154,6 +157,8 @@ struct DashboardView: View {
             withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { barHidden = true }
         }
         .tint(Theme.accent)
+        // The city wall is a night picture: dark while it shows behind the dashboard.
+        .preferredColorScheme(tab == .dash && model.journey.phase == .none && backdropChoice.night ? .dark : nil)
         .onAppear {
             updateScreenLock(phase: phase)
             orientation.apply()
@@ -252,7 +257,13 @@ struct DashboardView: View {
                                         tolerance: tolerance,
                                         journey: model.journey,
                                         expanded: barHidden,
-                                        connected: model.state == .live || model.state == .demo)
+                                        connected: live)
+                            // Nothing to read before a connection: the picture shows on its own, and
+                            // the dashboard comes forward once the car answers.
+                            .opacity(live ? 1 : 0)
+                            .scaleEffect(live ? 1 : 0.97)
+                            .allowsHitTesting(live)
+                            .accessibilityHidden(!live)
                     } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
                     } else {
@@ -276,6 +287,9 @@ struct DashboardView: View {
         resumeOnActive = false
         model.stop()
     }
+
+    /// Readings are coming in, from the car or the demo.
+    private var live: Bool { model.state == .live || model.state == .demo }
 
     private var isReading: Bool { model.state == .connecting || model.state == .live }
 

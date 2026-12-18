@@ -969,6 +969,8 @@ struct SettingsScreen: View {
                     }
                 }
 
+                section("背景") { BackdropSettings() }
+
                 section("住家") { HomeSettings(model: model) }
 
                 section("Gemini 分析") { GeminiSettings() }
@@ -1231,6 +1233,23 @@ struct PillButtonStyle: ButtonStyle {
 }
 
 /// Where home is, so a route there shows the way back to the bamboo house. Only kept on this phone.
+/// Which picture shows behind the dashboard while there is no route.
+private struct BackdropSettings: View {
+    @AppStorage(Backdrop.storageKey) private var backdrop = Backdrop.bamboo
+
+    var body: some View {
+        Picker("背景", selection: $backdrop) {
+            ForEach(Backdrop.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        Text(backdrop == .wall
+             ? "夜裡的城頭，阿良獨守城頭；畫面會換成深色。導航時畫卷上的角色也換成阿良，行車時御劍而行。"
+             : "竹樓前打坐；導航時由小書生在畫卷上趕路。")
+            .font(.footnote).foregroundColor(Theme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct HomeSettings: View {
     @ObservedObject var model: DashModel
     @State private var home = HomePlace.load()
