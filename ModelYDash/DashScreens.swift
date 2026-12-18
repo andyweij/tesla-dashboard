@@ -255,11 +255,11 @@ struct DashboardScreen: View {
         camera?.isOverLimit(speed: s.speed.map(Double.init) ?? gpsSpeed, tolerance: tolerance) ?? false
     }
 
-    /// With the picture behind the dashboard (no route) the speed is see-through, and it steps aside
-    /// once the tab bar hides. It stays in full while a speed camera is ahead.
+    /// With the picture behind the dashboard (no route) the speed is a little see-through, on a frosted
+    /// disc, and fainter still once the tab bar hides. It stays in full while a speed camera is ahead.
     private var ringOpacity: Double {
         if travelling || camera != nil || overLimit { return 1 }
-        return expanded ? 0 : 0.6
+        return expanded ? 0.35 : 0.85
     }
 
     var body: some View {
@@ -271,7 +271,7 @@ struct DashboardScreen: View {
                 let height = expanded ? geo.size.height : base
                 let ring = min(height - 6, geo.size.width * 0.42)
                 HStack(alignment: .center, spacing: 24) {
-                    PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity))
+                    PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity, frosted: !travelling))
                     VStack(spacing: 10) {
                         BatteryStrip(s: s)
                         // No height for everything: a camera alert takes the place of the tiles.
@@ -298,7 +298,7 @@ struct DashboardScreen: View {
                 VStack(spacing: 10) {
                     BatteryStrip(s: s)
                     cameraSlot
-                    PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity))
+                    PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity, frosted: !travelling))
                     if travelling {
                         scroll(height: low + (expanded ? room : 0))
                             // Edge to edge while the tab bar is hidden (the content is inset by 20).
@@ -402,11 +402,16 @@ struct BatteryStrip: View {
 
 private struct RingFade: ViewModifier {
     let opacity: Double
+    /// Over the picture: a frosted disc behind the ring keeps the figures readable.
+    var frosted = false
     func body(content: Content) -> some View {
         content
+            .background(
+                Circle().fill(.ultraThinMaterial)
+                    .overlay(Circle().fill(Theme.background.opacity(0.25)))
+                    .opacity(frosted ? 1 : 0)
+            )
             .opacity(opacity)
-            .scaleEffect(opacity == 0 ? 0.94 : 1)
-            .accessibilityHidden(opacity == 0)
             .animation(.easeInOut(duration: 0.6), value: opacity)
     }
 }
