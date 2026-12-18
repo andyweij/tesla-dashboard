@@ -247,17 +247,37 @@ above = 1 - smooth(0.80, 0.84, Y)
 landscape[..., 3] *= 1 - 0.8 * smooth(0.62, 0.80, X) * above
 landscape[..., 3] *= 1 - 0.85 * (1 - smooth(0.22, 0.32, X)) * above
 colour[..., 3] *= 0.9
-house, wall = bamboo_house(), sword_wall()
-dim = np.asarray(house).astype(float)
-night_house = rgba(dim[..., :3] * 0.72 + 18, dim[..., 3] / 255)
-scenes = []
-for suffix, paper, ink_rgb, home, appearance in [('', (248, 244, 232), (40, 38, 36), house, None),
-                                                 ('-dark', (42, 41, 39), (217, 209, 188), night_house, 'dark')]:
-    scene = Image.new('RGBA', (W, H), paper + (255,))
+LIGHT = ('', (248, 244, 232), (40, 38, 36), None)
+DARK = ('-dark', (42, 41, 39), (217, 209, 188), 'dark')
+
+
+def night(picture):
+    """The same cut-out, dimmed for dark mode."""
+    dim = np.asarray(picture).astype(float)
+    return rgba(dim[..., :3] * 0.72 + 18, dim[..., 3] / 255)
+
+
+def scene(paper, ink_rgb, destination=None, home=None):
+    """The landscape with the destination (picture, x, y) on the right and the house on the left.
+    Leaving either out gives the bare landscape, used by build_pagoda.py."""
+    out = Image.new('RGBA', (W, H), paper + (255,))
     faint_road = road_ink * [1, 1, 1, 0.28]
-    for layer in [Image.fromarray(colour.astype('uint8'), 'RGBA'), tint(landscape, ink_rgb),
-                  place(wall, W - wall.width + 6, 188), mist(paper), place(home, -20, 90), tint(faint_road, ink_rgb)]:
-        scene.alpha_composite(layer)
-    scenes.append((suffix, scene.convert('RGB'), appearance))
-imageset('JourneyScene', scenes)
-imageset('JourneyRoad', [('', Image.fromarray(np.clip(road_ink, 0, 255).astype('uint8'), 'RGBA'), None)], template=True)
+    layers = [Image.fromarray(colour.astype('uint8'), 'RGBA'), tint(landscape, ink_rgb)]
+    if destination:
+        layers.append(place(*destination))
+    layers.append(mist(paper))
+    if home:
+        layers.append(place(home, -20, 90))
+    layers.append(tint(faint_road, ink_rgb))
+    for layer in layers:
+        out.alpha_composite(layer)
+    return out.convert('RGB')
+
+
+if __name__ == '__main__':
+    house, wall = bamboo_house(), sword_wall()
+    scenes = []
+    for (suffix, paper, ink_rgb, appearance), home, castle in [(LIGHT, house, wall), (DARK, night(house), wall)]:
+        scenes.append((suffix, scene(paper, ink_rgb, (castle, W - castle.width + 6, 188), home), appearance))
+    imageset('JourneyScene', scenes)
+    imageset('JourneyRoad', [('', Image.fromarray(np.clip(road_ink, 0, 255).astype('uint8'), 'RGBA'), None)], template=True)
