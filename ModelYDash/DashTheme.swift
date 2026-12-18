@@ -50,6 +50,9 @@ extension View {
         }
     }
 
+    /// Surface fill for the dashboard's cards; see-through frosted glass over the bamboo-house painting.
+    func panel(cornerRadius: CGFloat) -> some View { modifier(Panel(cornerRadius: cornerRadius)) }
+
     /// Plain card: surface fill, soft corners, hairline border.
     func card() -> some View {
         self.padding(16)
@@ -65,5 +68,30 @@ struct Caption: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(Theme.label).tracking(0.6).foregroundColor(Theme.secondary)
+    }
+}
+
+private struct OnBackdropKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// The dashboard is drawn over the bamboo-house painting (no route).
+    var onBackdrop: Bool {
+        get { self[OnBackdropKey.self] }
+        set { self[OnBackdropKey.self] = newValue }
+    }
+}
+
+private struct Panel: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.onBackdrop) private var onBackdrop
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if onBackdrop {
+            content.background(Theme.surface.opacity(0.35), in: shape).background(.ultraThinMaterial, in: shape)
+        } else {
+            content.background(Theme.surface, in: shape)
+        }
     }
 }

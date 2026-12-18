@@ -39,16 +39,17 @@ private struct OnRoad: GeometryEffect {
     }
 }
 
-/// Slides the mask that uncovers the inked part of the road.
+/// Slides the mask that uncovers the inked part of the road: left of `x`, or right of it on the way home.
 private struct Unrolled: GeometryEffect {
     var x: Double
+    var homeward = false
     var animatableData: Double {
         get { x }
         set { x = newValue }
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: size.width * CGFloat(x - 1), y: 0))
+        ProjectionTransform(CGAffineTransform(translationX: size.width * CGFloat(homeward ? x : x - 1), y: 0))
     }
 }
 
@@ -61,7 +62,7 @@ private struct Framing {
 
     /// `resting`: close on the bamboo house. `following`: a window that moves along with the figure.
     /// Otherwise the whole painting across the scroll.
-    init(box: CGSize, x: Double, resting: Bool, following: Bool) {
+    init(box: CGSize, x: Double, resting: Bool, following: Bool, homeward: Bool = false) {
         let height: CGFloat
         if resting {
             height = max(box.height / 0.74, box.width * 1.35 / Self.aspect)
@@ -69,7 +70,8 @@ private struct Framing {
             height = max(box.height * (following ? 1.06 : 1), box.width / Self.aspect)
         }
         picture = CGSize(width: height * Self.aspect, height: height)
-        let left = resting ? -0.015 * picture.width : box.width * 0.42 - picture.width * CGFloat(x)
+        // More of the road ahead is in view: right of the figure, or left of it on the way home.
+        let left = resting ? -0.015 * picture.width : box.width * (homeward ? 0.58 : 0.42) - picture.width * CGFloat(x)
         offset = CGSize(width: min(0, max(box.width - picture.width, left)),
                         height: box.height - height + (resting ? 0.03 * height : 0))
         figure = box.height * (following && !resting ? 0.5 : 0.56)
@@ -94,7 +96,17 @@ struct JourneyScroll: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resting: Bool { journey.phase == .none }
-    private var x: Double { resting ? JourneyRoad.rest : JourneyRoad.x(at: journey.fraction) }
+    private var homeward: Bool { journey.homeward && !resting }
+    private var x: Double { resting ? JourneyRoad.rest : JourneyRoad.x(at: journey.fraction, homeward: homeward) }
+
+    /// Soft edge of the inked road, at the figure: trailing it, or leading on the way home.
+    private var inkEdge: [Gradient.Stop] {
+        homeward ? [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .black, location: 0.03)]
+                 : [Gradient.Stop(color: .black, location: 0.97), Gradient.Stop(color: .clear, location: 1)]
+    }
+
+    /// Seen at the far end of the scroll this time.
+    private var scene: String { journey.landmark == .jadeCapital ? "JourneyScenePagoda" : "JourneyScene" }
 
     private var motion: TravelerPose.Motion {
         if resting { return .seated }
@@ -110,7 +122,7 @@ struct JourneyScroll: View {
 
     var body: some View {
         GeometryReader { geo in
-            let framing = Framing(box: geo.size, x: x, resting: resting, following: following)
+            let framing = Framing(box: geo.size, x: x, resting: resting, following: following, homeward: homeward)
             ZStack(alignment: .topLeading) {
                 Theme.paper
                 painting(framing, box: geo.size)
@@ -123,7 +135,8 @@ struct JourneyScroll: View {
                 // The whole road is not in view while following, so a line shows how far along it is.
                 Rectangle().fill(Theme.accent)
                     .frame(width: geo.size.width * CGFloat(journey.fraction), height: 3)
-                    .offset(y: geo.size.height - 3)
+                    // Grows from the right on the way home, the way the figure walks.
+                    .offset(x: homeward ? geo.size.width * CGFloat(1 - journey.fraction) : 0, y: geo.size.height - 3)
                     .opacity(following && !resting ? 1 : 0)
                 // The figures change at once; only the walk is animated.
                 readings.transaction { $0.animation = nil }
@@ -151,16 +164,17 @@ struct JourneyScroll: View {
 
     private func painting(_ framing: Framing, box: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
-            Image("JourneyScene").resizable()
+            Image(scene).resizable()
             Image("JourneyRoad").resizable()
                 .foregroundColor(Theme.ink)
                 .mask(
-                    LinearGradient(stops: [.init(color: .black, location: 0.97), .init(color: .clear, location: 1)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .modifier(Unrolled(x: resting ? 0 : x))
+                    LinearGradient(stops: inkEdge, startPoint: .leading, endPoint: .trailing)
+                        .modifier(Unrolled(x: resting ? 0 : x, homeward: homeward))
                 )
             swords(framing, box: box, inFront: false)
             figure(height: framing.figure)
+                // The sprites face right; on the way home the figure walks left.
+                .scaleEffect(x: homeward ? -1 : 1, y: 1)
                 .modifier(OnRoad(x: x, scene: framing.picture, drop: resting ? 0.02 : 0))
             swords(framing, box: box, inFront: true)
         }
@@ -227,20 +241,40 @@ struct JourneyScroll: View {
     }
 
     private var readings: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            if resting {
-                Text(connected ? "竹樓靜坐" : "靜候連線").font(Theme.display(17)).foregroundColor(Theme.text)
-            } else if journey.phase == .arrived {
-                Text("已到達").font(Theme.display(18)).foregroundColor(Theme.text)
-            } else {
-                number(journey.remainingMinutes.map(String.init) ?? "—", "分")
-                number(journey.remainingKm.map { String(format: "%.1f", $0) } ?? "—", "km").padding(.leading, 5)
-                // On the left with the rest: the figure ends its walk at the right.
-                number("\(Int((journey.fraction * 100).rounded(.down)))", "%").padding(.leading, 5)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                if homeward {
+                    Text("歸途").font(.caption.weight(.bold)).foregroundColor(Theme.accent).padding(.trailing, 5)
+                }
+                if resting {
+                    Text(connected ? "竹樓靜坐" : "靜候連線").font(Theme.display(17)).foregroundColor(Theme.text)
+                } else if journey.phase == .arrived {
+                    Text(homeward ? "到家了" : "已到達").font(Theme.display(18)).foregroundColor(Theme.text)
+                } else {
+                    number(journey.remainingMinutes.map(String.init) ?? "—", "分")
+                    number(journey.remainingKm.map { String(format: "%.1f", $0) } ?? "—", "km").padding(.leading, 5)
+                    // On the left with the rest: the figure ends its walk at the right.
+                    number("\(Int((journey.fraction * 100).rounded(.down)))", "%").padding(.leading, 5)
+                }
+            }
+            if journey.phase == .travelling, s.navArrivalPercent != nil || s.navDelayMinutes != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if let percent = s.navArrivalPercent { detail("抵達", "\(percent)", "%", Theme.text) }
+                    if let delay = s.navDelayMinutes { detail("塞車", "+\(delay)", "分", Theme.warning) }
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.top, 5)
+    }
+
+    private func detail(_ label: String, _ value: String, _ unit: String, _ color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(label).font(.caption2).foregroundColor(Theme.secondary)
+            Text(value).font(Theme.display(following ? 18 : 14)).foregroundColor(color)
+            Text(unit).font(.caption2).foregroundColor(Theme.secondary)
+        }
+        .fixedSize()
     }
 
     private func number(_ value: String, _ unit: String) -> some View {
@@ -261,10 +295,76 @@ struct JourneyScroll: View {
 
     private var accessibilityText: String {
         if resting { return connected ? "沒有導航" : "尚未連線" }
-        if journey.phase == .arrived { return "已到達目的地" }
-        var parts = ["行程進度 \(Int(journey.fraction * 100))%"]
+        if journey.phase == .arrived { return homeward ? "已到家" : "已到達目的地" }
+        var parts = [(homeward ? "回家，" : "") + "行程進度 \(Int(journey.fraction * 100))%"]
         if let minutes = journey.remainingMinutes { parts.append("剩餘 \(minutes) 分鐘") }
         if let km = journey.remainingKm { parts.append(String(format: "%.1f 公里", km)) }
+        if let percent = s.navArrivalPercent { parts.append("抵達時電量約 \(percent)%") }
+        if let delay = s.navDelayMinutes { parts.append("塞車延誤 \(delay) 分鐘") }
         return parts.joined(separator: "，")
+    }
+}
+
+/// With no route: the owner's bamboo-house painting fills the dashboard, and the figure meditates on
+/// the stones in front of the house. Paper-coloured haze keeps the speed and the cards readable.
+struct HomeBackdrop: View {
+    /// The painting's size in pixels, and where the figure's feet go on it.
+    static let size = CGSize(width: 1125, height: 2000)
+    static let seat = CGPoint(x: 410, y: 1735)
+    static let figure: CGFloat = 125
+    let wide: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let box = geo.size
+            // Portrait: fills the screen, kept at the bottom. Landscape: on the right, foot of the picture
+            // in view, while the dashboard sits on plain paper to the left.
+            let scale = wide ? box.width * 0.64 / Self.size.width
+                             : max(box.width / Self.size.width, box.height / Self.size.height)
+            let picture = CGSize(width: Self.size.width * scale, height: Self.size.height * scale)
+            let origin = CGPoint(x: wide ? box.width - picture.width : (box.width - picture.width) / 2,
+                                 y: wide ? min(0, box.height * 0.86 - Self.seat.y * scale) : box.height - picture.height)
+            let height = Self.figure * scale
+            ZStack(alignment: .topLeading) {
+                Theme.background
+                Image("HomeBackdrop").resizable()
+                    .frame(width: picture.width, height: picture.height)
+                    .offset(x: origin.x, y: origin.y)
+                figure(height: height)
+                    .offset(x: origin.x + Self.seat.x * scale - height * TravelerSheet.size.width / TravelerSheet.size.height / 2,
+                            y: origin.y + Self.seat.y * scale - height * TravelerSheet.feet)
+                haze
+            }
+            .frame(width: box.width, height: box.height, alignment: .topLeading)
+            .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var haze: some View {
+        let paper = Theme.background
+        return ZStack {
+            if wide {
+                LinearGradient(stops: [.init(color: paper, location: 0), .init(color: paper, location: 0.40),
+                                       .init(color: paper.opacity(0.75), location: 0.55), .init(color: paper.opacity(0), location: 0.78)],
+                               startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [paper, paper.opacity(0)], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35))
+            } else {
+                LinearGradient(stops: [.init(color: paper, location: 0), .init(color: paper.opacity(0.88), location: 0.42),
+                                       .init(color: paper.opacity(0.55), location: 0.62), .init(color: paper.opacity(0), location: 0.8)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
+
+    private func figure(height: CGFloat) -> some View {
+        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: TravelerPose.tick)) { tick in
+            let index = TravelerPose.frame(Journey(), motion: .seated, at: tick.date, still: reduceMotion)
+            if TravelerSheet.frames.indices.contains(index) {
+                TravelerSheet.frames[index].resizable().interpolation(.high)
+            }
+        }
+        .frame(width: height * TravelerSheet.size.width / TravelerSheet.size.height, height: height)
     }
 }

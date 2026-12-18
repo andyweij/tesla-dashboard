@@ -268,7 +268,10 @@ struct DashboardScreen: View {
                     VStack(spacing: 10) {
                         BatteryStrip(s: s)
                         // No height for everything: a camera alert takes the place of the tiles.
-                        scroll(height: min(110, max(76, base - 56 - 64 - 40)) + (expanded ? room : 0))
+                        // Without a route the bamboo-house painting behind the dashboard takes its place.
+                        if travelling {
+                            scroll(height: min(110, max(76, base - 56 - 64 - 40)) + (expanded ? room : 0))
+                        }
                         ZStack {
                             InfoTiles(s: s, trip: trip, showsRoute: !travelling).opacity(camera == nil ? 1 : 0)
                             if camera != nil { cameraSlot }
@@ -283,15 +286,17 @@ struct DashboardScreen: View {
             } else {
                 // Battery 64 + camera 44 + tiles 74 + spacing.
                 // The scroll is lower on short phones, so the speed stays large.
-                let low: CGFloat = base < 560 ? 84 : 106
+                let low: CGFloat = travelling ? (base < 560 ? 84 : 106) : 16
                 let ring = max(160, min(geo.size.width, base - 64 - 44 - 74 - 40 - (low - 16)))
                 VStack(spacing: 10) {
                     BatteryStrip(s: s)
                     cameraSlot
                     PowerRing(s: s, size: ring, overLimit: overLimit)
-                    scroll(height: low + (expanded ? room : 0))
-                        // Edge to edge while the tab bar is hidden (the content is inset by 20).
-                        .padding(.horizontal, expanded ? -20 : 0)
+                    if travelling {
+                        scroll(height: low + (expanded ? room : 0))
+                            // Edge to edge while the tab bar is hidden (the content is inset by 20).
+                            .padding(.horizontal, expanded ? -20 : 0)
+                    }
                     InfoTiles(s: s, trip: trip, showsRoute: !travelling)
                     Spacer(minLength: 0)
                 }
@@ -349,7 +354,7 @@ struct BatteryStrip: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 56)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .panel(cornerRadius: 18)
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("電量 \(s.battery.map { "\($0)%" } ?? "未知")，預估續航 \(s.rangeKm.map { "\($0) 公里" } ?? "未知")")
@@ -469,7 +474,7 @@ struct InfoTiles: View {
     var body: some View {
         HStack(spacing: 10) {
             if route {
-                tile("導航剩餘", highlight: true) {
+                tile("導航剩餘", highlight: true, note: s.navArrivalPercent.map { "抵達 \($0)%" }) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         value(s.navMinutes.map(String.init) ?? "—", unit: "分")
                         value(s.navKm.map { String(format: "%.1f", $0) } ?? "—", unit: "km")
@@ -518,7 +523,7 @@ struct InfoTiles: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .panel(cornerRadius: 16)
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .stroke(highlight ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: highlight ? 1 : 0.5))
         .accessibilityElement(children: .combine)
@@ -932,6 +937,8 @@ struct SettingsScreen: View {
                     }
                 }
 
+                section("住家") { HomeSettings(model: model) }
+
                 section("Gemini 分析") { GeminiSettings() }
 
                 section("連線紀錄") {
@@ -1188,5 +1195,47 @@ struct PillButtonStyle: ButtonStyle {
                 .overlay(Capsule().stroke(prominent ? Color.clear : Theme.hairline, lineWidth: 0.5))
                 .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
         }
+    }
+}
+
+/// Where home is, so a route there shows the way back to the bamboo house. Only kept on this phone.
+private struct HomeSettings: View {
+    @ObservedObject var model: DashModel
+    @State private var home = HomePlace.load()
+    @State private var confirmClear = false
+
+    /// The end of the route the car is navigating now, if any.
+    private var current: HomePlace? {
+        let s = model.sample.display(at: Date())
+        return HomePlace(latitude: s.navLatitude, longitude: s.navLongitude)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: home == nil ? "house" : "house.fill").foregroundColor(home == nil ? Theme.secondary : Theme.accent)
+            Text(home == nil ? "尚未設定住家位置" : "已設定住家位置").font(Theme.body).foregroundColor(Theme.text)
+            Spacer()
+            if home != nil {
+                Button("清除") { confirmClear = true }
+                    .font(.subheadline.weight(.semibold)).foregroundColor(Theme.alert)
+            }
+        }
+        .confirmationDialog("清除這支手機上的住家位置？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清除", role: .destructive) { HomePlace.clear(); home = nil }
+            Button("取消", role: .cancel) {}
+        }
+        Button(home == nil ? "把目前導航的目的地設為住家" : "改成目前導航的目的地") {
+            guard let place = current else { return }
+            place.save()
+            home = place
+        }
+        .buttonStyle(PillButtonStyle(prominent: false))
+        .disabled(current == nil)
+        Text(current == nil
+             ? "車上正在導航回家時，連線後按這裡記下目的地。"
+             : "會記下車上目前導航的終點。")
+            .font(.footnote).foregroundColor(Theme.secondary)
+        Text("導航目的地名稱是「住家」或「Home」，或終點離這個位置 \(Int(HomePlace.radius)) 公尺內，旅程畫卷就會變成歸途：人物從城池走回竹樓。位置只存在這支手機，不會放進連線紀錄，也不會送給 Gemini。")
+            .font(.footnote).foregroundColor(Theme.secondary)
     }
 }

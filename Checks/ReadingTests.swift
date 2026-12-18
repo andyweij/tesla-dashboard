@@ -51,6 +51,16 @@ struct ReadingTests {
         precondition(DashSample.TireUnit.psi.text(2.9) == "42" && DashSample.TireUnit.psi.text(2.76) == "40")
         precondition(DashSample.TireUnit.bar.text(2.86) == "2.9" && DashSample.TireUnit.psi.text(nil) == "—")
         precondition(DashSample.celsius(.nan) == nil && DashSample.km(100)! > 160)
-        print("PASS: stale-value clearing, speed conversion, missing and invalid readings")
+        // Route extras: arrival % may be negative (not enough charge); no delay under half a minute.
+        precondition(DashSample.arrivalPercent(63.4) == 63 && DashSample.arrivalPercent(-4.6) == -5)
+        precondition(DashSample.arrivalPercent(.nan) == nil && DashSample.arrivalPercent(250) == nil)
+        precondition(DashSample.delayMinutes(6.2) == 6 && DashSample.delayMinutes(0) == nil && DashSample.delayMinutes(0.4) == nil)
+        var routed = DashSample(speed: 50, gear: "D", driveTime: now, navMinutes: 9, navKm: 4,
+                                navArrivalPercent: 60, navDelayMinutes: 3, navLatitude: 25, navLongitude: 121)
+        precondition(routed.display(at: now.addingTimeInterval(9)).navLatitude == nil)
+        precondition(routed.display(at: now.addingTimeInterval(9)).navArrivalPercent == nil)
+        routed.clearRoute()
+        precondition(routed.navKm == nil && routed.navDelayMinutes == nil && routed.navLongitude == nil && routed.speed == 50)
+        print("PASS: stale-value clearing, speed conversion, missing and invalid readings, route extras")
     }
 }

@@ -171,6 +171,16 @@ final class DashModel: ObservableObject {
                     sample.navMinutes = minutes.flatMap { $0.isFinite && (0...6000).contains($0) ? Int($0.rounded()) : nil }
                     sample.navKm = DashSample.km(d.optionalActiveRouteMilesToArrival != nil
                                                  ? Double(d.activeRouteMilesToArrival) : nil)
+                    sample.navArrivalPercent = DashSample.arrivalPercent(d.optionalActiveRouteEnergyAtArrival != nil
+                                                                         ? Double(d.activeRouteEnergyAtArrival) : nil)
+                    sample.navDelayMinutes = DashSample.delayMinutes(d.optionalActiveRouteTrafficMinutesDelay != nil
+                                                                     ? Double(d.activeRouteTrafficMinutesDelay) : nil)
+                    let end = d.hasActiveRouteCoordinates && sample.navKm != nil
+                        ? HomePlace(latitude: Double(d.activeRouteCoordinates.latitude),
+                                    longitude: Double(d.activeRouteCoordinates.longitude)) : nil
+                    sample.navLatitude = end?.latitude
+                    sample.navLongitude = end?.longitude
+                    let destination = d.optionalActiveRouteDestination != nil ? d.activeRouteDestination : nil
                     sample.odometerKm = DashSample.odometerKm(d.optionalOdometerInHundredthsOfAMile != nil
                                                               ? Int(d.odometerInHundredthsOfAMile) : nil)
                     // Phone receive time: the car's own timestamp can lag or differ from the phone clock,
@@ -185,15 +195,15 @@ final class DashModel: ObservableObject {
                                        tempSetting: climate.tempSetting))
                     liveJourney.ingest(.init(time: sample.driveTime ?? Date(), gear: sample.gear, speed: sample.speed,
                                              odometerKm: sample.odometerKm, navKm: sample.navKm,
-                                             navMinutes: sample.navMinutes,
-                                             destination: d.optionalActiveRouteDestination != nil
-                                                ? d.activeRouteDestination : nil))
+                                             navMinutes: sample.navMinutes, destination: destination,
+                                             home: sample.navKm != nil
+                                                && HomePlace.isHome(name: destination, latitude: end?.latitude,
+                                                                    longitude: end?.longitude, saved: HomePlace.load())))
                 } else {
                     sample.speed = nil
                     sample.gear = nil
                     sample.powerKW = nil
-                    sample.navMinutes = nil
-                    sample.navKm = nil
+                    sample.clearRoute()
                     sample.odometerKm = nil
                     sample.driveTime = nil
                 }
@@ -205,8 +215,7 @@ final class DashModel: ObservableObject {
                 sample.speed = nil
                 sample.gear = nil
                 sample.powerKW = nil
-                sample.navMinutes = nil
-                sample.navKm = nil
+                sample.clearRoute()
                 sample.odometerKm = nil
                 sample.driveTime = nil
             } catch where Self.isTransient(error) && missed < 1 {
@@ -387,21 +396,26 @@ final class DashModel: ObservableObject {
         }
         job = Task { [weak self] in
             var step = skipped > 0 ? DemoDrive.parkedSteps + skipped : 0
+            // Every other drive in the demo goes home.
+            var lap = 0
             while let self, !Task.isCancelled, generation == id {
                 let now = Date()
                 if step == 0 { demoJourney = Journey() }
-                let r = DemoDrive.reading(step, at: now)
+                let r = DemoDrive.reading(step, at: now, home: lap % 2 == 1)
                 demoJourney.ingest(r)
                 demoAlert = DemoDrive.cameraDistance(step).map(CameraAlert.demo)
                 sample = DashSample(speed: r.speed, gear: r.gear,
                                     battery: 72, driveTime: now, chargeTime: now,
                                     powerKW: DemoDrive.power(step),
-                                    navMinutes: r.navMinutes, navKm: r.navKm, rangeKm: 341,
+                                    navMinutes: r.navMinutes, navKm: r.navKm,
+                                    navArrivalPercent: r.navKm == nil ? nil : 63,
+                                    navDelayMinutes: r.navKm == nil || lap % 2 == 1 ? nil : 4, rangeKm: 341,
                                     outsideTemp: 21.5, insideTemp: 24, climateOn: true,
                                     tempSetting: 23.5, climateTime: now,
                                     tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),
                                     tireTime: now, odometerKm: r.odometerKm)
                 step = (step + 1) % DemoDrive.steps
+                if step == 0 { lap += 1 }
                 do { try await Task.sleep(nanoseconds: 950_000_000) } catch { break }
             }
         }
@@ -430,7 +444,7 @@ private enum DemoDrive {
         return 500 * travelled(i..<last) / travelled(14..<last)
     }
 
-    static func reading(_ step: Int, at time: Date) -> Journey.Reading {
+    static func reading(_ step: Int, at time: Date, home: Bool = false) -> Journey.Reading {
         let i = driving(step)
         // Distance follows the speed, so the figure stands still at the stops.
         let total = speeds.reduce(0, +) * drivingSteps / speeds.count
@@ -438,6 +452,6 @@ private enum DemoDrive {
         let done = Double(sofar) / Double(total)
         return .init(time: time, gear: i == nil ? "P" : "D", speed: i.map { speeds[$0 % speeds.count] } ?? 0,
                      odometerKm: 12_345.6 + km * done, navKm: km * (1 - done),
-                     navMinutes: Int((14 * (1 - done)).rounded(.up)), destination: "demo")
+                     navMinutes: Int((14 * (1 - done)).rounded(.up)), destination: home ? "住家" : "demo", home: home)
     }
 }

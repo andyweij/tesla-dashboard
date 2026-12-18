@@ -10,6 +10,13 @@ struct DashSample {
     var powerKW: Int?
     var navMinutes: Int?
     var navKm: Double?
+    /// Battery % the car expects on arrival.
+    var navArrivalPercent: Int?
+    /// Minutes the car adds for traffic; nil or 0 when there is none.
+    var navDelayMinutes: Int?
+    /// Where the route ends; used only to tell whether it leads home, never stored or sent.
+    var navLatitude: Double?
+    var navLongitude: Double?
     // Same charge reply as battery.
     var rangeKm: Int?
     // Separate, slower requests.
@@ -94,6 +101,18 @@ struct DashSample {
         }
     }
 
+    /// Battery % expected on arrival. The car can predict a negative charge (not enough to get there).
+    static func arrivalPercent(_ value: Double?) -> Int? {
+        guard let value, value.isFinite, (-100...100).contains(value) else { return nil }
+        return Int(value.rounded())
+    }
+
+    /// Traffic delay in whole minutes; nil when there is none worth showing.
+    static func delayMinutes(_ value: Double?) -> Int? {
+        guard let value, value.isFinite, (0.5...600).contains(value) else { return nil }
+        return Int(value.rounded())
+    }
+
     /// Tyre pressure in bar.
     static func bar(_ value: Double?) -> Double? {
         guard let value, value.isFinite, (0.5...6).contains(value) else { return nil }
@@ -105,6 +124,11 @@ struct DashSample {
         return (-1...seconds).contains(now.timeIntervalSince(time))
     }
 
+    mutating func clearRoute() {
+        navMinutes = nil; navKm = nil; navArrivalPercent = nil; navDelayMinutes = nil
+        navLatitude = nil; navLongitude = nil
+    }
+
     func display(at now: Date) -> DashSample {
         var shown = self
         shown.lagging = isFresh(driveTime, at: now, seconds: Self.driveStale)
@@ -112,6 +136,8 @@ struct DashSample {
         if !isFresh(driveTime, at: now, seconds: Self.driveStale) {
             shown.speed = nil; shown.gear = nil; shown.powerKW = nil
             shown.navMinutes = nil; shown.navKm = nil; shown.driveTime = nil
+            shown.navArrivalPercent = nil; shown.navDelayMinutes = nil
+            shown.navLatitude = nil; shown.navLongitude = nil
             shown.odometerKm = nil
         }
         if !isFresh(chargeTime, at: now, seconds: Self.chargeFresh) {

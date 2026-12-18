@@ -143,6 +143,59 @@ struct JourneyTests {
         short.update(active: true, at: at(0))
         short.update(active: false, at: at(0.5))
         for i in 0...30 { precondition(FlyingSword.pose(0, spell: short, home: (0.42, 0.6), at: at(Double(i) / 10)) == nil) }
+        // The landmark is drawn once per route and kept until the next one.
+        var seen = Set<Journey.Landmark>()
+        for _ in 0..<60 {
+            var trip = Journey()
+            trip.ingest(r(0, odo: 0, left: 10))
+            let first = trip.landmark
+            for i in 1...5 { trip.ingest(r(Double(i), odo: Double(i), left: 10 - Double(i))) }
+            precondition(trip.landmark == first)
+            seen.insert(first)
+        }
+        precondition(seen.count == 2)
+
+        // Going home: set at the start, or once the name or position arrives; a new route starts over.
+        func home(_ s: Double, odo: Double, left: Double, to: String = "A", isHome: Bool) -> Journey.Reading {
+            var reading = r(s, odo: odo, left: left, to: to)
+            reading.home = isHome
+            return reading
+        }
+        var back = Journey()
+        back.ingest(home(0, odo: 0, left: 10, isHome: false))
+        precondition(!back.homeward)
+        back.ingest(home(1, odo: 1, left: 9, isHome: true))
+        precondition(back.homeward && back.fraction > 0)
+        back.ingest(home(2, odo: 2, left: 5, to: "B", isHome: false))
+        precondition(!back.homeward && back.fraction == 0)
+        // Walking home goes the other way along the road; arriving ends at the house end.
+        precondition(JourneyRoad.x(at: 0, homeward: true) == JourneyRoad.end)
+        precondition(JourneyRoad.x(at: 1, homeward: true) == JourneyRoad.start)
+        precondition(JourneyRoad.x(at: 0.3, homeward: false) == JourneyRoad.x(at: 0.3))
+
+        // Home by name (as the car shows it, any case, address after a comma) or within 200 m.
+        let saved = HomePlace(latitude: 25.0330, longitude: 121.5654)!
+        for name in ["Home", "home", " 住家 ", "Home, 台北市信義區", "家"] {
+            precondition(HomePlace.isHome(name: name, latitude: nil, longitude: nil, saved: nil), name)
+        }
+        for name in ["Home Depot", "住家附近的公園", "台北 101"] {
+            precondition(!HomePlace.isHome(name: name, latitude: nil, longitude: nil, saved: nil), name)
+        }
+        precondition(HomePlace.isHome(name: "某地址", latitude: 25.0340, longitude: 121.5660, saved: saved))   // ~125 m
+        precondition(!HomePlace.isHome(name: "某地址", latitude: 25.0360, longitude: 121.5654, saved: saved))  // ~330 m
+        precondition(!HomePlace.isHome(name: nil, latitude: 25.0330, longitude: 121.5654, saved: nil))
+        precondition(abs(saved.distance(toLatitude: 25.0420, longitude: 121.5654) - 1000) < 5)
+        // No position: the car sends 0, 0; out-of-range values are refused.
+        precondition(HomePlace(latitude: 0, longitude: 0) == nil && HomePlace(latitude: 91, longitude: 0) == nil)
+        precondition(HomePlace(latitude: nil, longitude: 121) == nil && HomePlace(latitude: .nan, longitude: 121) == nil)
+        // Kept on the phone and removable.
+        let defaults = UserDefaults(suiteName: "journey-tests")!
+        defaults.removePersistentDomain(forName: "journey-tests")
+        precondition(HomePlace.load(defaults) == nil)
+        saved.save(defaults)
+        precondition(HomePlace.load(defaults) == saved)
+        HomePlace.clear(defaults)
+        precondition(HomePlace.load(defaults) == nil)
         print("Journey tests passed")
     }
 }

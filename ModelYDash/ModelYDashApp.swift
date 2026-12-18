@@ -117,9 +117,15 @@ struct DashboardView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > geo.size.height
+            // No route on the dashboard: the bamboo-house painting instead of the scroll.
+            let backdrop = tab == .dash && model.journey.phase == .none
             ZStack(alignment: .bottom) {
                 Theme.background.ignoresSafeArea()
+                if backdrop {
+                    HomeBackdrop(wide: wide).ignoresSafeArea().transition(.opacity)
+                }
                 content(wide: wide, size: geo.size)
+                    .environment(\.onBackdrop, backdrop)
                     .padding(.horizontal, wide ? 28 : 20)
                     // The dashboard lays itself out around the tab bar, which may be hidden.
                     .padding(.bottom, 8 + (tab == .dash ? 0 : DashboardScreen.barRoom(wide: wide)))
@@ -132,6 +138,7 @@ struct DashboardView: View {
                     .allowsHitTesting(!barHidden)
                     .accessibilityHidden(barHidden)
             }
+            .animation(.easeInOut(duration: 0.8), value: backdrop)
             // Any touch on the dashboard brings the tab bar back; buttons keep working as usual.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)

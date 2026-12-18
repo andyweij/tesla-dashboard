@@ -8,6 +8,9 @@ import Foundation
 struct Journey: Equatable {
     enum Phase: Equatable { case none, travelling, arrived }
 
+    /// What stands at the far end of the scroll; drawn at random for each new route.
+    enum Landmark: String, CaseIterable { case swordWall, jadeCapital }
+
     struct Reading {
         var time: Date
         var gear: String?
@@ -16,6 +19,8 @@ struct Journey: Equatable {
         var navKm: Double?
         var navMinutes: Int?
         var destination: String?
+        /// The destination is the owner's home: the figure walks back to the bamboo house.
+        var home = false
     }
 
     /// Closer than this counts as having reached the destination (a car park is rarely on the pin).
@@ -32,6 +37,9 @@ struct Journey: Equatable {
     private(set) var fraction = 0.0
     private(set) var remainingKm: Double?
     private(set) var remainingMinutes: Int?
+    private(set) var landmark = Landmark.swordWall
+    /// Heading home: the figure walks from the landmark back to the bamboo house.
+    private(set) var homeward = false
     private var drivenKm = 0.0
     private var destination: String?
     private var lastTime: Date?
@@ -70,6 +78,8 @@ struct Journey: Equatable {
         routeSeen = r.time
         remainingKm = left
         remainingMinutes = r.navMinutes
+        landmark = Landmark.allCases.randomElement() ?? .swordWall
+        homeward = r.home
     }
 
     private mutating func travel(_ r: Reading) {
@@ -93,6 +103,8 @@ struct Journey: Equatable {
             return
         }
         if destination == nil { destination = r.destination }
+        // The name or position can arrive a moment after the route itself.
+        if r.home { homeward = true }
         routeSeen = r.time
         remainingKm = left
         remainingMinutes = r.navMinutes
@@ -119,6 +131,56 @@ struct Journey: Equatable {
     }
 }
 
+/// The owner's home, for telling whether a route leads there. Kept on this phone only.
+struct HomePlace: Codable, Equatable {
+    var latitude: Double
+    var longitude: Double
+
+    static let storageKey = "homePlace"
+    /// A destination this close to the saved place counts as home (the pin is rarely on the door).
+    static let radius = 200.0
+    /// Names the car gives a saved home, compared without case.
+    static let names: Set<String> = ["home", "my home", "住家", "家", "我家", "自宅"]
+
+    /// A route leads home when its name is one the car uses for home, or it ends near the saved place.
+    static func isHome(name: String?, latitude: Double?, longitude: Double?, saved: HomePlace?) -> Bool {
+        if let name {
+            // "Home" may come with the address after a comma.
+            let first = name.split(whereSeparator: { ",，\n".contains($0) }).first.map(String.init) ?? name
+            if names.contains(first.trimmingCharacters(in: .whitespaces).lowercased()) { return true }
+        }
+        guard let saved, let latitude, let longitude else { return false }
+        return saved.distance(toLatitude: latitude, longitude: longitude) <= radius
+    }
+
+    /// Metres, along the earth's surface.
+    func distance(toLatitude lat: Double, longitude lon: Double) -> Double {
+        let rad = Double.pi / 180
+        let dLat = (lat - latitude) * rad, dLon = (lon - longitude) * rad
+        let a = sin(dLat / 2) * sin(dLat / 2) + cos(latitude * rad) * cos(lat * rad) * sin(dLon / 2) * sin(dLon / 2)
+        return 6_371_000 * 2 * atan2(sqrt(a), sqrt(1 - a))
+    }
+
+    /// nil unless both values are a real position (the car sends 0, 0 when there is none).
+    init?(latitude: Double?, longitude: Double?) {
+        guard let latitude, let longitude, latitude.isFinite, longitude.isFinite,
+              (-90...90).contains(latitude), (-180...180).contains(longitude),
+              abs(latitude) > 0.0001 || abs(longitude) > 0.0001 else { return nil }
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    static func load(_ defaults: UserDefaults = .standard) -> HomePlace? {
+        defaults.data(forKey: storageKey).flatMap { try? JSONDecoder().decode(HomePlace.self, from: $0) }
+    }
+
+    func save(_ defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.storageKey) }
+    }
+
+    static func clear(_ defaults: UserDefaults = .standard) { defaults.removeObject(forKey: storageKey) }
+}
+
 /// The road in the ink landscape, in fractions of the picture's width and height.
 /// Must match ROAD in Checks/build_scroll.py.
 enum JourneyRoad {
@@ -130,6 +192,9 @@ enum JourneyRoad {
     static let rest = 0.265
 
     static func x(at fraction: Double) -> Double { start + (end - start) * min(max(fraction, 0), 1) }
+
+    /// Where the figure stands on the way home: from the landmark back towards the house.
+    static func x(at fraction: Double, homeward: Bool) -> Double { x(at: homeward ? 1 - fraction : fraction) }
 
     static func y(at x: Double) -> Double {
         for (a, b) in zip(points, points.dropFirst()) where x <= b.x {
