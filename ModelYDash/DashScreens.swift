@@ -337,14 +337,7 @@ struct BatteryStrip: View {
                 Text(s.battery.map(String.init) ?? "—").font(Theme.display(30)).foregroundColor(Theme.text)
                 Text("%").font(Theme.display(16)).foregroundColor(Theme.secondary)
             }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.hairline)
-                    Capsule().fill(color)
-                        .frame(width: geo.size.width * CGFloat(min(max(s.battery ?? 0, 0), 100)) / 100)
-                }
-            }
-            .frame(height: 8)
+            gauge
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text("續航").font(.footnote).foregroundColor(Theme.secondary)
                 Text(s.rangeKm.map(String.init) ?? "—").font(Theme.display(17)).foregroundColor(Theme.text)
@@ -357,7 +350,46 @@ struct BatteryStrip: View {
         .panel(cornerRadius: 18)
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("電量 \(s.battery.map { "\($0)%" } ?? "未知")，預估續航 \(s.rangeKm.map { "\($0) 公里" } ?? "未知")")
+        .accessibilityLabel("電量 \(s.battery.map { "\($0)%" } ?? "未知")，預估續航 \(s.rangeKm.map { "\($0) 公里" } ?? "未知")"
+                            + (arrival.map { "，導航預估抵達時剩 \($0)%" } ?? ""))
+    }
+
+    /// The navigation's estimate of the charge left on arrival, while a route is set.
+    private var arrival: Int? { s.battery == nil ? nil : s.navArrivalPercent }
+
+    private func share(_ percent: Int) -> CGFloat { CGFloat(min(max(percent, 0), 100)) / 100 }
+
+    /// The charge now; with a route, the part this trip will use is paler, and the estimate on
+    /// arrival is marked under the bar where the solid part ends.
+    private var gauge: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let now = share(s.battery ?? 0)
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(Theme.hairline).frame(height: 8)
+                if let arrival {
+                    let end = min(share(arrival), now)
+                    Capsule().fill(color.opacity(0.35)).frame(width: width * now, height: 8)
+                    Capsule().fill(color).frame(width: width * end, height: 8)
+                    Rectangle().fill(Theme.text).frame(width: 1.5, height: 12)
+                        .offset(x: width * end - 0.75, y: -2)
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        Text("抵達").font(.caption2).foregroundColor(Theme.secondary)
+                        Text("\(arrival)").font(Theme.display(13))
+                            .foregroundColor(arrival < 10 ? Theme.alert : arrival < 20 ? Theme.warning : Theme.text)
+                        Text("%").font(.caption2).foregroundColor(Theme.secondary)
+                    }
+                    .fixedSize()
+                    // Under the mark, kept inside the bar's ends.
+                    .position(x: min(max(width * end, 28), width - 28), y: 20)
+                } else {
+                    Capsule().fill(color).frame(width: width * now, height: 8)
+                }
+            }
+        }
+        .frame(height: arrival == nil ? 8 : 28)
+        // With the estimate below it, the bar itself stays level with the figures beside it.
+        .padding(.top, arrival == nil ? 0 : 14)
     }
 }
 

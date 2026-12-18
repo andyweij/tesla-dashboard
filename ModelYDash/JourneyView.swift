@@ -175,6 +175,8 @@ struct JourneyScroll: View {
             figure(height: framing.figure)
                 // The sprites face right; on the way home the figure walks left.
                 .scaleEffect(x: homeward ? -1 : 1, y: 1)
+                // Turns at once: animating the flip squeezes the figure flat like a paper cut-out.
+                .transaction { $0.animation = nil }
                 .modifier(OnRoad(x: x, scene: framing.picture, drop: resting ? 0.02 : 0))
             swords(framing, box: box, inFront: true)
         }
@@ -260,12 +262,9 @@ struct JourneyScroll: View {
             .modifier(PaperWash())
             Spacer(minLength: 0)
             // Same row, at the far right, so nothing sits over the painting below.
-            if journey.phase == .travelling, s.navArrivalPercent != nil || s.navDelayMinutes != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let percent = s.navArrivalPercent { detail("抵達", "\(percent)", "%", Theme.text) }
-                    if let delay = s.navDelayMinutes { detail("塞車", "+\(delay)", "分", Theme.warning) }
-                }
-                .modifier(PaperWash())
+            // The charge on arrival is shown under the battery bar.
+            if journey.phase == .travelling, let delay = s.navDelayMinutes {
+                detail("塞車", "+\(delay)", "分", Theme.warning).modifier(PaperWash())
             }
         }
         .lineLimit(1)
