@@ -241,7 +241,7 @@ struct JourneyScroll: View {
     }
 
     private var readings: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 if homeward {
                     Text("歸途").font(.caption.weight(.bold)).foregroundColor(Theme.accent).padding(.trailing, 5)
@@ -255,21 +255,20 @@ struct JourneyScroll: View {
                     number(journey.remainingKm.map { String(format: "%.1f", $0) } ?? "—", "km").padding(.leading, 5)
                     // On the left with the rest: the figure ends its walk at the right.
                     number("\(Int((journey.fraction * 100).rounded(.down)))", "%").padding(.leading, 5)
-                    // Same row as the rest, so nothing sits over the painting.
-                    if let percent = s.navArrivalPercent { detail("抵達", "\(percent)", "%", Theme.text).padding(.leading, 8) }
-                    if let delay = s.navDelayMinutes { detail("塞車", "+\(delay)", "分", Theme.warning).padding(.leading, 6) }
                 }
             }
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(
-                // A soft wash of paper keeps the figures legible over the ink.
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Theme.background.opacity(0.78))
-                    .blur(radius: 3)
-            )
+            .modifier(PaperWash())
+            Spacer(minLength: 0)
+            // Same row, at the far right, so nothing sits over the painting below.
+            if journey.phase == .travelling, s.navArrivalPercent != nil || s.navDelayMinutes != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let percent = s.navArrivalPercent { detail("抵達", "\(percent)", "%", Theme.text) }
+                    if let delay = s.navDelayMinutes { detail("塞車", "+\(delay)", "分", Theme.warning) }
+                }
+                .modifier(PaperWash())
+            }
         }
+        .lineLimit(1)
         .padding(.horizontal, 4)
         .padding(.top, 5)
     }
@@ -372,5 +371,19 @@ struct HomeBackdrop: View {
             }
         }
         .frame(width: height * TravelerSheet.size.width / TravelerSheet.size.height, height: height)
+    }
+}
+
+/// A soft wash of paper behind the scroll's figures, so they read over the ink.
+private struct PaperWash: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Theme.background.opacity(0.78))
+                    .blur(radius: 3)
+            )
     }
 }
