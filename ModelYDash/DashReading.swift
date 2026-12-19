@@ -177,3 +177,29 @@ enum PowerScale {
         kw >= 0 ? zero + (sweep - zero) * min(kw / outputMax, 1) : zero - zero * min(-kw / regenMax, 1)
     }
 }
+
+/// How long to keep reconnecting after the link drops.
+///
+/// Parked, the car may have been locked and left, or gone to sleep: give up after a few tries (about
+/// a minute) so the phone is not kept awake for nothing. Moving, the phone is in the car, so a lost link
+/// is the car's Bluetooth or iOS being slow: keep trying for up to ten minutes, less often as it goes.
+enum ReconnectPolicy {
+    static let parkedTries = 8
+    static let drivingFor: TimeInterval = 600
+    static let longestWait: Double = 15
+
+    /// The last gear read before the link dropped was a driving one.
+    static func driving(gear: String?) -> Bool {
+        guard let gear else { return false }
+        return gear != "P"
+    }
+
+    static func keepTrying(failures: Int, elapsed: TimeInterval, driving: Bool) -> Bool {
+        driving ? elapsed < drivingFor : failures <= parkedTries
+    }
+
+    /// Seconds before the next try.
+    static func delay(failures: Int, driving: Bool) -> Double {
+        Double(min(failures, driving ? Int(longestWait) : 5))
+    }
+}

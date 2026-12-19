@@ -84,6 +84,9 @@ final class DashModel: ObservableObject {
             guard let key = try VehicleKey.load(vin) else { throw DashError.missingKey }
             var link = first
             var failures = 0
+            // When the run of failures began, and whether the car was moving just before it.
+            var lostAt: Date?
+            var lostWhileDriving = false
             self?.connectedSince = Date()
             while true {
                 var logged = false
@@ -96,21 +99,29 @@ final class DashModel: ObservableObject {
                             logged = true
                         }
                         failures = 0
+                        lostAt = nil
                     }
                     return
                 } catch {
                     // A dropped link or a missed reply (for example while waiting at a light) reconnects
                     // on its own; permanent problems (no key, Bluetooth off, refused) still stop here.
                     guard let self, generation == id, !Task.isCancelled else { return }
+                    if failures == 0 {
+                        lostAt = Date()
+                        lostWhileDriving = ReconnectPolicy.driving(gear: sample.gear)
+                    }
                     failures += 1
-                    guard Self.isTransient(error), failures <= Self.maxReconnects else { throw error }
+                    let elapsed = Date().timeIntervalSince(lostAt ?? Date())
+                    guard Self.isTransient(error),
+                          ReconnectPolicy.keepTrying(failures: failures, elapsed: elapsed, driving: lostWhileDriving)
+                    else { throw error }
                     let reason = Self.vehicleMessage(error).trimmingCharacters(in: CharacterSet(charactersIn: "。"))
                     record(.reconnecting, "\(reason)（第 \(failures) 次重連）")
                     link.close()
                     sample = DashSample()
                     state = .connecting
                     message = "連線中斷（\(reason)），自動重新連線中（第 \(failures) 次）…"
-                    try await Task.sleep(nanoseconds: UInt64(min(failures, 5)) * 1_000_000_000)
+                    try await Task.sleep(nanoseconds: UInt64(ReconnectPolicy.delay(failures: failures, driving: lostWhileDriving) * 1_000_000_000))
                     guard generation == id else { return }
                     link = try VehicleBLE(vin: vin)
                     self.link = link
@@ -118,10 +129,6 @@ final class DashModel: ObservableObject {
             }
         }
     }
-
-    /// Consecutive failed reconnects before giving up (about a minute), so a car that has driven
-    /// away or gone to sleep does not keep the phone awake forever.
-    static let maxReconnects = 8
 
     static func isTransient(_ error: Error) -> Bool {
         if error is CancellationError { return false }

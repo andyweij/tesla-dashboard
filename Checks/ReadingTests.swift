@@ -62,6 +62,15 @@ struct ReadingTests {
         precondition(routed.display(at: now.addingTimeInterval(9)).navArrivalPercent == nil)
         routed.clearRoute()
         precondition(routed.navKm == nil && routed.navDelayMinutes == nil && routed.navLongitude == nil && routed.speed == 50)
-        print("PASS: stale-value clearing, speed conversion, missing and invalid readings, route extras")
+        // Reconnecting: parked gives up after 8 tries; driving keeps on for ten minutes, waiting up to 15 s.
+        precondition(ReconnectPolicy.driving(gear: "D") && ReconnectPolicy.driving(gear: "R")
+                     && !ReconnectPolicy.driving(gear: "P") && !ReconnectPolicy.driving(gear: nil))
+        precondition(ReconnectPolicy.keepTrying(failures: 8, elapsed: 130, driving: false)
+                     && !ReconnectPolicy.keepTrying(failures: 9, elapsed: 140, driving: false))
+        precondition(ReconnectPolicy.keepTrying(failures: 40, elapsed: 590, driving: true)
+                     && !ReconnectPolicy.keepTrying(failures: 41, elapsed: 600, driving: true))
+        precondition(ReconnectPolicy.delay(failures: 9, driving: false) == 5 && ReconnectPolicy.delay(failures: 9, driving: true) == 9
+                     && ReconnectPolicy.delay(failures: 30, driving: true) == 15)
+        print("PASS: stale-value clearing, speed conversion, missing and invalid readings, route extras, reconnecting")
     }
 }
