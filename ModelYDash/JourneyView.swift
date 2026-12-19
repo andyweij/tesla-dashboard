@@ -300,7 +300,15 @@ struct JourneyScroll: View {
             // Same row, at the far right, so nothing sits over the painting below.
             // The charge on arrival is shown under the battery bar.
             if journey.phase == .travelling, let delay = s.navDelayMinutes {
-                detail("塞車", "+\(delay)", "分", Theme.warning).modifier(PaperWash())
+                Group {
+                    if delay > 0 {
+                        detail("塞車", "+\(delay)", "分", Theme.warning)
+                    } else {
+                        // The car reports the traffic and there is no delay.
+                        Text("路況順暢").font(.caption).foregroundColor(Theme.secondary).fixedSize()
+                    }
+                }
+                .modifier(PaperWash())
             }
         }
         .lineLimit(1)
@@ -340,7 +348,7 @@ struct JourneyScroll: View {
         if let minutes = journey.remainingMinutes { parts.append("剩餘 \(minutes) 分鐘") }
         if let km = journey.remainingKm { parts.append(String(format: "%.1f 公里", km)) }
         if let percent = s.navArrivalPercent { parts.append("抵達時電量約 \(percent)%") }
-        if let delay = s.navDelayMinutes { parts.append("塞車延誤 \(delay) 分鐘") }
+        if let delay = s.navDelayMinutes { parts.append(delay > 0 ? "塞車延誤 \(delay) 分鐘" : "路況順暢") }
         return parts.joined(separator: "，")
     }
 }

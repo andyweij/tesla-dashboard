@@ -409,7 +409,7 @@ final class DashModel: ObservableObject {
                                     powerKW: DemoDrive.power(step),
                                     navMinutes: r.navMinutes, navKm: r.navKm,
                                     navArrivalPercent: r.navKm == nil ? nil : 63,
-                                    navDelayMinutes: r.navKm == nil || lap % 2 == 1 ? nil : 4, rangeKm: 341,
+                                    navDelayMinutes: r.navKm == nil ? nil : lap % 2 == 1 ? 0 : 4, rangeKm: 341,
                                     outsideTemp: 21.5, insideTemp: 24, climateOn: true,
                                     tempSetting: 23.5, climateTime: now,
                                     tires: .init(frontLeft: 2.9, frontRight: 2.9, rearLeft: 2.8, rearRight: 2.9),

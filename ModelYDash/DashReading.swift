@@ -109,7 +109,8 @@ struct DashSample {
 
     /// Traffic delay in whole minutes; nil when there is none worth showing.
     static func delayMinutes(_ value: Double?) -> Int? {
-        guard let value, value.isFinite, (0.5...600).contains(value) else { return nil }
+        // 0 is a real reading: the route is clear. Kept apart from "not reported" (nil).
+        guard let value, value.isFinite, (0...600).contains(value) else { return nil }
         return Int(value.rounded())
     }
 

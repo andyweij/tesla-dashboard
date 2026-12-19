@@ -54,7 +54,8 @@ struct ReadingTests {
         // Route extras: arrival % may be negative (not enough charge); no delay under half a minute.
         precondition(DashSample.arrivalPercent(63.4) == 63 && DashSample.arrivalPercent(-4.6) == -5)
         precondition(DashSample.arrivalPercent(.nan) == nil && DashSample.arrivalPercent(250) == nil)
-        precondition(DashSample.delayMinutes(6.2) == 6 && DashSample.delayMinutes(0) == nil && DashSample.delayMinutes(0.4) == nil)
+        precondition(DashSample.delayMinutes(6.2) == 6 && DashSample.delayMinutes(0) == 0 && DashSample.delayMinutes(0.4) == 0
+                     && DashSample.delayMinutes(nil) == nil && DashSample.delayMinutes(-1) == nil && DashSample.delayMinutes(.nan) == nil)
         var routed = DashSample(speed: 50, gear: "D", driveTime: now, navMinutes: 9, navKm: 4,
                                 navArrivalPercent: 60, navDelayMinutes: 3, navLatitude: 25, navLongitude: 121)
         precondition(routed.display(at: now.addingTimeInterval(9)).navLatitude == nil)
