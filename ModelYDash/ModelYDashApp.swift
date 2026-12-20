@@ -258,12 +258,6 @@ struct DashboardView: View {
                                         journey: model.journey,
                                         expanded: barHidden,
                                         connected: live)
-                            // Nothing to read before a connection: the picture shows on its own, and
-                            // the dashboard comes forward once the car answers.
-                            .opacity(live ? 1 : 0)
-                            .scaleEffect(live ? 1 : 0.97)
-                            .allowsHitTesting(live)
-                            .accessibilityHidden(!live)
                     } else if tab == .car {
                         VehicleScreen(s: shown, wide: wide)
                     } else {

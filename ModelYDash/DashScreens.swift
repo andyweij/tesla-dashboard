@@ -255,11 +255,11 @@ struct DashboardScreen: View {
         camera?.isOverLimit(speed: s.speed.map(Double.init) ?? gpsSpeed, tolerance: tolerance) ?? false
     }
 
-    /// With the picture behind the dashboard (no route) the speed is a little see-through, on a frosted
-    /// disc, and fainter still once the tab bar hides. It stays in full while a speed camera is ahead.
+    /// Before a connection only a faint speed ring stands over the picture (nothing else to read), and
+    /// it goes once the tab bar hides. Connected, the speed is always in full: it is read while driving.
     private var ringOpacity: Double {
-        if travelling || camera != nil || overLimit { return 1 }
-        return expanded ? 0.35 : 0.85
+        if connected || camera != nil { return 1 }
+        return expanded ? 0 : 0.6
     }
 
     var body: some View {
@@ -273,7 +273,7 @@ struct DashboardScreen: View {
                 HStack(alignment: .center, spacing: 24) {
                     PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity, frosted: !travelling))
                     VStack(spacing: 10) {
-                        BatteryStrip(s: s)
+                        BatteryStrip(s: s).modifier(Unread(hidden: !connected))
                         // No height for everything: a camera alert takes the place of the tiles.
                         // Without a route the bamboo-house painting behind the dashboard takes its place.
                         if travelling {
@@ -281,6 +281,8 @@ struct DashboardScreen: View {
                         }
                         ZStack {
                             InfoTiles(s: s, trip: trip, showsRoute: !travelling).opacity(camera == nil ? 1 : 0)
+                                .modifier(Unread(hidden: !connected))
+                            // Speed-camera alerts work from GPS alone, so they show without a connection too.
                             if camera != nil { cameraSlot }
                         }
                         Spacer(minLength: 0)
@@ -296,7 +298,7 @@ struct DashboardScreen: View {
                 let low: CGFloat = travelling ? (base < 560 ? 84 : 106) : 16
                 let ring = max(160, min(geo.size.width, base - 64 - 44 - 74 - 40 - (low - 16)))
                 VStack(spacing: 10) {
-                    BatteryStrip(s: s)
+                    BatteryStrip(s: s).modifier(Unread(hidden: !connected))
                     cameraSlot
                     PowerRing(s: s, size: ring, overLimit: overLimit).modifier(RingFade(opacity: ringOpacity, frosted: !travelling))
                     if travelling {
@@ -304,7 +306,7 @@ struct DashboardScreen: View {
                             // Edge to edge while the tab bar is hidden (the content is inset by 20).
                             .padding(.horizontal, expanded ? -20 : 0)
                     }
-                    InfoTiles(s: s, trip: trip, showsRoute: !travelling)
+                    InfoTiles(s: s, trip: trip, showsRoute: !travelling).modifier(Unread(hidden: !connected))
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 10)
@@ -397,6 +399,17 @@ struct BatteryStrip: View {
         .frame(height: arrival == nil ? 8 : 28)
         // With the estimate below it, the bar itself stays level with the figures beside it.
         .padding(.top, arrival == nil ? 0 : 14)
+    }
+}
+
+/// Readings with nothing to show before a connection: out of sight, keeping their place.
+private struct Unread: ViewModifier {
+    let hidden: Bool
+    func body(content: Content) -> some View {
+        content
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
     }
 }
 
