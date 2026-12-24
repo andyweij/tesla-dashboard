@@ -368,10 +368,15 @@ final class DashModel: ObservableObject {
             return "\(staged.stage.rawValue)：\(vehicleMessage(staged.cause))"
         }
         if let local = error as? DashError { return local.errorDescription ?? "無法讀取車況。" }
-        guard let ble = error as? TeslaError else { return "藍牙讀取失敗。請停車後重新連線。" }
+        guard let ble = error as? TeslaError else {
+            // Usually iOS ending the link (CBErrorDomain 6: timed out, 7: closed by the car).
+            let system = error as NSError
+            return "藍牙讀取失敗（\(system.domain) \(system.code)）。"
+        }
         switch ble {
         case .bluetoothUnauthorized: return "此 App 沒有藍牙權限，請到 iPhone 設定開啟。"
         case .bluetoothPoweredOff: return "藍牙尚未開啟。"
+        case .notConnected: return "藍牙連線已中斷，或車子沒有確認收到請求。"
         case .keyNotPaired: return "車輛尚未接受這支手機的唯讀金鑰。請查看中控。"
         case .maxBLEConnectionsExceeded: return "車輛藍牙連線已滿。先停止另一支手機的儀表板。"
         case .protocolFault(responseMTUExceeded): return oversizedMessage

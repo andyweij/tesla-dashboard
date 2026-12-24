@@ -15,6 +15,10 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
     public let allowedLatency: TimeInterval
     public let preferredAuthMethod: ConnectorAuthMethod = .aesGCM
 
+    /// How long an unacknowledged write may take before the link is closed. A short radio gap can recover;
+    /// iOS reports a link that is really gone by itself.
+    private static let writeTimeout: TimeInterval = 8
+
     private let queue = DispatchQueue(label: "TeslaBLEKeyKit.BLEConnection")
     private var central: CBCentralManager?
     private var targetLocalName: String
@@ -176,7 +180,7 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
                 let id = UUID()
                 self.pendingWriteID = id
                 self.writeContinuations.append(continuation)
-                self.queue.asyncAfter(deadline: .now() + 3) {
+                self.queue.asyncAfter(deadline: .now() + Self.writeTimeout) {
                     guard self.pendingWriteID == id else { return }
                     self.close()
                 }

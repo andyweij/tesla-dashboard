@@ -8,3 +8,5 @@ BLE reads (v0.1.4): oversized frames are dropped like Tesla's Go SDK instead of 
 Compressed replies (v0.1.5): GetVehicleData requests set RoutableMessage flag bit 4 (supports zlib, following yoziru/tesla-ble; not in Tesla's published protocol). An infotainment reply with bit 3 (compressed) is inflated only after AES-GCM verification, bounded to 4096 bytes with an Adler-32 check (ZlibReply.swift). Unauthenticated replies flagged as compressed are dropped.
 
 Background reconnect (v0.9.6): BLEConnection takes an optional known peripheral identifier and connects to it directly (retrievePeripherals), since iOS reports no results in the background for a scan without service UUIDs. The scan still runs alongside; a match with a different identifier replaces the pending connection. Callbacks from a replaced peripheral are ignored.
+
+Writes (v0.9.7): an unacknowledged write closes the link after 8 seconds instead of 3.
