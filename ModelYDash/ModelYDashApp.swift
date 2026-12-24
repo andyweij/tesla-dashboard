@@ -178,7 +178,9 @@ struct DashboardView: View {
         }
         .onChange(of: cameras.status) { _ in updateScreenLock(phase: phase) }
         .onChange(of: orientation) { $0.apply() }
-        .onChange(of: model.state) { _ in
+        .onChange(of: model.state) { newState in
+            // Gave up reconnecting in the background: try again when the app is opened.
+            if newState == .failed && phase == .background { resumeOnActive = true }
             updateScreenLock(phase: phase)
             updateBackground()
         }

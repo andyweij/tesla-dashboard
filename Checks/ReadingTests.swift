@@ -69,8 +69,8 @@ struct ReadingTests {
                      && !ReconnectPolicy.keepTrying(failures: 9, elapsed: 140, driving: false))
         precondition(ReconnectPolicy.keepTrying(failures: 40, elapsed: 590, driving: true)
                      && !ReconnectPolicy.keepTrying(failures: 41, elapsed: 600, driving: true))
-        precondition(ReconnectPolicy.delay(failures: 9, driving: false) == 5 && ReconnectPolicy.delay(failures: 9, driving: true) == 9
-                     && ReconnectPolicy.delay(failures: 30, driving: true) == 15)
+        precondition(ReconnectPolicy.delay(failures: 1) == 1 && ReconnectPolicy.delay(failures: 9) == 5
+                     && ReconnectPolicy.timeout(driving: true) > ReconnectPolicy.timeout(driving: false))
         print("PASS: stale-value clearing, speed conversion, missing and invalid readings, route extras, reconnecting")
     }
 }

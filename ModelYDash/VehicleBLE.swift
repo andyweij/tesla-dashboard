@@ -64,15 +64,28 @@ enum VehicleKey {
 @MainActor
 final class VehicleBLE {
     private let link: BLEConnection
+    private let timeout: TimeInterval
     private var session: TeslaVehicle?
 
-    init(vin: String) throws {
-        link = try BLEConnection(vin: vin)
+    init(vin: String, timeout: TimeInterval = 12) throws {
+        self.timeout = timeout
+        link = try BLEConnection(vin: vin, knownPeripheral: Self.savedPeripheral(try vehicleLocalName(forVIN: vin)))
+    }
+
+    /// iOS's identifier for the car on this phone, kept so a reconnect in the background, where iOS
+    /// does not report scan results, can go straight to the car. Keyed by the car's Bluetooth name.
+    private static func peripheralKey(_ localName: String) -> String { "vehiclePeripheral." + localName }
+
+    private static func savedPeripheral(_ localName: String) -> UUID? {
+        UserDefaults.standard.string(forKey: peripheralKey(localName)).flatMap(UUID.init(uuidString:))
     }
 
     private func connectBluetooth() async throws {
-        do { try await link.connect(timeout: 12) }
+        do { try await link.connect(timeout: timeout) }
         catch { throw VehicleStageError(stage: .bluetooth, cause: error) }
+        if let id = link.peripheralIdentifier {
+            UserDefaults.standard.set(id.uuidString, forKey: Self.peripheralKey(link.localName))
+        }
     }
 
     func requestMonitorPairing(key: TeslaPrivateKey, onSent: () -> Void) async throws -> MonitorPairingResult {

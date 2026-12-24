@@ -182,11 +182,10 @@ enum PowerScale {
 ///
 /// Parked, the car may have been locked and left, or gone to sleep: give up after a few tries (about
 /// a minute) so the phone is not kept awake for nothing. Moving, the phone is in the car, so a lost link
-/// is the car's Bluetooth or iOS being slow: keep trying for up to ten minutes, less often as it goes.
+/// is the car's Bluetooth or iOS being slow: keep trying for up to ten minutes.
 enum ReconnectPolicy {
     static let parkedTries = 8
     static let drivingFor: TimeInterval = 600
-    static let longestWait: Double = 15
 
     /// The last gear read before the link dropped was a driving one.
     static func driving(gear: String?) -> Bool {
@@ -199,7 +198,11 @@ enum ReconnectPolicy {
     }
 
     /// Seconds before the next try.
-    static func delay(failures: Int, driving: Bool) -> Double {
-        Double(min(failures, driving ? Int(longestWait) : 5))
+    static func delay(failures: Int) -> Double {
+        Double(min(failures, 5))
     }
+
+    /// Seconds one try may take. In the background iOS looks for the car less often, so while driving
+    /// each request stays open longer instead of being cancelled and started over.
+    static func timeout(driving: Bool) -> TimeInterval { driving ? 30 : 12 }
 }

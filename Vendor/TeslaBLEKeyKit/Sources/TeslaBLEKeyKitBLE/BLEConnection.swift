@@ -19,6 +19,7 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
     private var central: CBCentralManager?
     private var targetLocalName: String
     private var peripheral: CBPeripheral?
+    private let knownPeripheral: UUID?
     private var txCharacteristic: CBCharacteristic?
     private var rxCharacteristic: CBCharacteristic?
     private var connectContinuation: CheckedContinuation<Void, Error>?
@@ -31,10 +32,12 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
 
     public init(
         vin: String,
+        knownPeripheral: UUID? = nil,
         retryInterval: TimeInterval = 1,
         allowedLatency: TimeInterval = 4
     ) throws {
         self.vin = vin
+        self.knownPeripheral = knownPeripheral
         self.targetLocalName = try vehicleLocalName(forVIN: vin)
         self.localName = self.targetLocalName
         self.retryInterval = retryInterval
@@ -53,6 +56,7 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
         allowedLatency: TimeInterval = 4
     ) {
         self.vin = advertisement.localName
+        self.knownPeripheral = advertisement.identifier
         self.localName = advertisement.localName
         self.targetLocalName = advertisement.localName
         self.retryInterval = retryInterval
@@ -76,6 +80,7 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
             throw TeslaError.invalidVIN
         }
         self.vin = localName
+        self.knownPeripheral = nil
         self.localName = localName
         self.targetLocalName = localName
         self.retryInterval = retryInterval
@@ -86,6 +91,11 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
                 self?.receiveContinuation = continuation
             }
         }
+    }
+
+    /// The attached peripheral's identifier on this phone; pass it as `knownPeripheral` next time.
+    public var peripheralIdentifier: UUID? {
+        queue.sync { peripheral?.identifier }
     }
 
     public func connect(timeout: TimeInterval = 20) async throws {
@@ -180,10 +190,18 @@ public final class BLEConnection: NSObject, VehicleConnector, @unchecked Sendabl
         // The phone may already hold a link to the car (e.g. the Tesla app's phone key);
         // iOS does not report such a peripheral in scan results, so look for it first.
         if let connected = central.retrieveConnectedPeripherals(withServices: [Self.vehicleServiceUUID])
-            .first(where: { $0.name == targetLocalName }) {
+            .first(where: { $0.identifier == knownPeripheral || $0.name == targetLocalName }) {
             Log.debug("Vehicle already connected at system level, attaching")
             attach(connected, using: central)
             return
+        }
+        // In the background iOS reports nothing for a scan without service UUIDs, so a car seen before is
+        // connected to directly: iOS completes that request when the car is in range, also in the background.
+        // The scan below still runs in case the car's identifier changed.
+        if let knownPeripheral,
+           let known = central.retrievePeripherals(withIdentifiers: [knownPeripheral]).first {
+            Log.debug("Connecting to the known vehicle without waiting for a scan result")
+            attach(known, using: central)
         }
         // Duplicates allowed: the local name may only arrive in a later packet or scan response.
         central.scanForPeripherals(
@@ -244,7 +262,7 @@ extension BLEConnection: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         queue.async {
-            guard self.connectContinuation != nil, self.peripheral == nil else { return }
+            guard self.connectContinuation != nil, self.peripheral?.state != .connected else { return }
             let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
             guard localName == self.targetLocalName else { return }
 
@@ -256,6 +274,11 @@ extension BLEConnection: CBCentralManagerDelegate {
                 return
             }
 
+            if let pending = self.peripheral {
+                // Already being connected to; a different identifier means the remembered one is out of date.
+                guard pending.identifier != peripheral.identifier else { return }
+                central.cancelPeripheralConnection(pending)
+            }
             self.attach(peripheral, using: central)
         }
     }
@@ -263,6 +286,8 @@ extension BLEConnection: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         Log.debug("Peripheral connected, discovering services")
         queue.async {
+            guard peripheral.identifier == self.peripheral?.identifier else { return }
+            central.stopScan()
             peripheral.discoverServices([Self.vehicleServiceUUID])
         }
     }
@@ -270,6 +295,7 @@ extension BLEConnection: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         Log.error("Failed to connect peripheral:", error.map { Log.errorSummary($0) } ?? "unknown")
         queue.async {
+            guard peripheral.identifier == self.peripheral?.identifier else { return }
             self.resumeConnect(with: error ?? TeslaError.notConnected)
         }
     }
@@ -277,6 +303,7 @@ extension BLEConnection: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         Log.info("Peripheral disconnected:", error.map { Log.errorSummary($0) } ?? "clean")
         queue.async {
+            guard peripheral.identifier == self.peripheral?.identifier else { return }
             for continuation in self.writeContinuations {
                 continuation.resume(throwing: error ?? TeslaError.notConnected)
             }

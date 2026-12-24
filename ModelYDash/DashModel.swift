@@ -121,9 +121,9 @@ final class DashModel: ObservableObject {
                     sample = DashSample()
                     state = .connecting
                     message = "連線中斷（\(reason)），自動重新連線中（第 \(failures) 次）…"
-                    try await Task.sleep(nanoseconds: UInt64(ReconnectPolicy.delay(failures: failures, driving: lostWhileDriving) * 1_000_000_000))
+                    try await Task.sleep(nanoseconds: UInt64(ReconnectPolicy.delay(failures: failures) * 1_000_000_000))
                     guard generation == id else { return }
-                    link = try VehicleBLE(vin: vin)
+                    link = try VehicleBLE(vin: vin, timeout: ReconnectPolicy.timeout(driving: lostWhileDriving))
                     self.link = link
                 }
             }
