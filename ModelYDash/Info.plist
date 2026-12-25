@@ -10,5 +10,17 @@
 		<string>location</string>
 		<string>audio</string>
 	</array>
+	<!-- modelydash://connect opens the app and starts reading (for a Shortcuts automation). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>modelydash</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

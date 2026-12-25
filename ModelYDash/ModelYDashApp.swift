@@ -169,6 +169,7 @@ struct DashboardView: View {
             cameras.voice.overLimitTemplate = overLimitLine
             updateBackground()
         }
+        .onOpenURL(perform: open)
         .onChange(of: cameraVoice) { cameras.voice.enabled = $0 }
         .onChange(of: tolerance) { cameras.voice.tolerance = $0 }
         .onChange(of: overLimitLine) { cameras.voice.overLimitTemplate = $0 }
@@ -277,6 +278,16 @@ struct DashboardView: View {
         } else {
             model.connect(vin)
         }
+    }
+
+    /// modelydash://connect, e.g. from a Shortcuts automation when the phone joins the car's Bluetooth:
+    /// the same as pressing "連線". Leaves a connection or pairing already under way alone.
+    private func open(_ url: URL) {
+        guard url.scheme?.lowercased() == "modelydash", url.host?.lowercased() == "connect",
+              !model.busy || model.state == .demo else { return }
+        resumeOnActive = false
+        if !vin.isEmpty { withAnimation { tab = .dash } }
+        connect()
     }
 
     private func stop() {

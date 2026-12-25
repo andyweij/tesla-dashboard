@@ -1,12 +1,17 @@
 # Model Y 唯讀藍牙儀表 v0.7.0（竹樓到劍氣長城）
 
-同一份 SwiftUI App，最低設定為 iOS 15，目標是讓 iPhone 7 或 iPhone 17 輪流直接連自己的 2026 Model Y；iPhone 7 和這一版實車配對尚未驗證。App 跑在前景，使用 Core Bluetooth，不走 Tesla Fleet API、沒有網路後端、自動遙測上傳、動作捷徑或控車介面。唯一會連網的功能是 Gemini 分析：由車主輸入自己的金鑰、預覽內容並按下送出才會傳出行程摘要。不是原車儀表的替代品。
+同一份 SwiftUI App，最低設定為 iOS 15，目標是讓 iPhone 7 或 iPhone 17 輪流直接連自己的 2026 Model Y；iPhone 7 和這一版實車配對尚未驗證。App 跑在前景，使用 Core Bluetooth，不走 Tesla Fleet API、沒有網路後端、自動遙測上傳或控車介面。唯一會連網的功能是 Gemini 分析：由車主輸入自己的金鑰、預覽內容並按下送出才會傳出行程摘要。不是原車儀表的替代品。
 
 ## 預覽與實機安裝
 
 1. 在 Mac 解壓縮，使用仍能部署到 iOS 15 的 Xcode 開啟 **ModelYDash.xcodeproj**。Apple 列出 Xcode 26.6 可對 iOS 15 以上實機除錯；請同時確認 Mac 的系統版本相容。Xcode 會下載固定版 SwiftProtobuf（首次建置須上網）。
 2. 在目標 **ModelYDash → Signing & Capabilities** 選自己的 Team。若 Xcode 提示識別碼衝突，換成自己的唯一 Bundle ID。選擇接線的 iPhone 並按 Run。免費 Personal Team 的測試簽署會到期；依 Apple 說明通常 7 天後需重裝。也可先選模擬器，只驗證畫面，不能用來驗證這台車的 BLE。
 3. 打開右上設定齒輪，先按 **開啟示範資料**。黃字「示範資料」表示數字不是車況。按「停止」後數字應清空。支援橫向及直向。
+
+## v0.9.8：用捷徑自動連線
+
+- 新增網址 `modelydash://connect`：打開 App 並直接連線讀車況，等同按「連線」。已在連線或配對中時不受影響。只會開始讀取，不能控車。
+- 設定方式：捷徑 › 自動化 › 藍牙（選車子）› 立即執行 › 加入「打開 URL」，填入上面的網址。設定頁可複製網址。尚未實車驗證。
 
 ## v0.9.7：車子短暫沒回應時不急著斷線
 

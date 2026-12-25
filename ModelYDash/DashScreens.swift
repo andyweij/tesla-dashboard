@@ -926,6 +926,13 @@ struct SettingsScreen: View {
                         .font(.footnote).foregroundColor(Theme.secondary)
                 }
 
+                section("捷徑自動連線") {
+                    Text("在「捷徑」的個人自動化加入「打開 URL」，網址填 modelydash://connect，就會打開 App 並自動連線。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                    Button("複製網址") { UIPasteboard.general.string = "modelydash://connect" }
+                        .buttonStyle(PillButtonStyle(prominent: false))
+                }
+
                 section("測速照相提醒") {
                     Toggle(isOn: $cameraAlerts) {
                         Text("前方測速照相提醒").font(Theme.body).foregroundColor(Theme.text)
