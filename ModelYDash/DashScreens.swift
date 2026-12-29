@@ -332,6 +332,8 @@ struct DashboardScreen: View {
 /// Battery %, bar and estimated range, right under the connect button.
 struct BatteryStrip: View {
     let s: DashSample
+    /// Which reading is the large one: battery % or estimated range. Tap to swap them.
+    @AppStorage("batteryShowsRange") private var showsRange = false
 
     private var color: Color {
         guard let battery = s.battery else { return Theme.hairline }
@@ -343,14 +345,15 @@ struct BatteryStrip: View {
     var body: some View {
         HStack(spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(s.battery.map(String.init) ?? "—").font(Theme.display(30)).foregroundColor(Theme.text)
-                Text("%").font(Theme.display(16)).foregroundColor(Theme.secondary)
+                Text(large.map(String.init) ?? "—").font(Theme.display(30)).foregroundColor(Theme.text)
+                Text(showsRange ? "km" : "%").font(Theme.display(16)).foregroundColor(Theme.secondary)
             }
+            .fixedSize()
             gauge
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text("續航").font(.footnote).foregroundColor(Theme.secondary)
-                Text(s.rangeKm.map(String.init) ?? "—").font(Theme.display(17)).foregroundColor(Theme.text)
-                Text("km").font(.footnote).foregroundColor(Theme.secondary)
+                Text(showsRange ? "電量" : "續航").font(.footnote).foregroundColor(Theme.secondary)
+                Text(small.map(String.init) ?? "—").font(Theme.display(17)).foregroundColor(Theme.text)
+                Text(showsRange ? "%" : "km").font(.footnote).foregroundColor(Theme.secondary)
             }
             .fixedSize()
         }
@@ -358,10 +361,17 @@ struct BatteryStrip: View {
         .frame(height: 56)
         .panel(cornerRadius: 18)
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+        .contentShape(Rectangle())
+        .onTapGesture { showsRange.toggle() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("電量 \(s.battery.map { "\($0)%" } ?? "未知")，預估續航 \(s.rangeKm.map { "\($0) 公里" } ?? "未知")"
                             + (arrival.map { "，導航預估抵達時剩 \($0)%" } ?? ""))
+        .accessibilityHint("點兩下切換以電量或續航為主")
+        .accessibilityAddTraits(.isButton)
     }
+
+    private var large: Int? { showsRange ? s.rangeKm : s.battery }
+    private var small: Int? { showsRange ? s.battery : s.rangeKm }
 
     /// The navigation's estimate of the charge left on arrival, while a route is set.
     private var arrival: Int? { s.battery == nil ? nil : s.navArrivalPercent }
