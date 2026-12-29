@@ -210,21 +210,24 @@ struct TripCharts: View {
     }
 }
 
-/// Battery % of all kept trips on one time axis.
+/// Battery % or estimated range of all kept trips on one time axis.
 private struct BatteryTrendCard: View {
     @ObservedObject var store: TripStore
     @AppStorage("batteryTrendDays") private var days = 7
+    @AppStorage("batteryTrendShowsRange") private var showsRange = false
     @State private var trend = BatteryTrend()
+    /// The unit `trend` holds; changes together with it, so a value never shows with the wrong unit.
+    @State private var trendInKm = false
     @State private var end = Date()
     @GestureState private var touch: CGFloat?
 
     /// What the chart depends on. The screen redraws four times a second; the trend is only
     /// worked out again when one of these changes.
     private struct Key: Equatable {
-        var days: Int, count: Int, first: UUID?, last: UUID?, points: Int?, clock: Int
+        var days: Int, showsRange: Bool, count: Int, first: UUID?, last: UUID?, points: Int?, clock: Int
     }
 
-    /// Room for the percent labels at the right of the plot.
+    /// Room for the axis labels at the right of the plot.
     private static let axis: CGFloat = 34
 
     private var span: TimeInterval { Double(days) * 86_400 }
@@ -235,23 +238,30 @@ private struct BatteryTrendCard: View {
             HStack {
                 Caption("電量走勢")
                 Spacer()
-                Picker("期間", selection: $days) {
-                    Text("24 小時").tag(1)
-                    Text("7 天").tag(7)
-                    Text("30 天").tag(30)
+                Picker("單位", selection: $showsRange) {
+                    Text("%").tag(false)
+                    Text("km").tag(true)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 220)
+                .frame(maxWidth: 110)
             }
+            Picker("期間", selection: $days) {
+                Text("24 小時").tag(1)
+                Text("7 天").tag(7)
+                Text("30 天").tag(30)
+            }
+            .pickerStyle(.segmented)
             if trend.lines.isEmpty {
-                Text("這段期間沒有電量紀錄。").font(.footnote).foregroundColor(Theme.secondary)
+                Text(showsRange ? "這段期間沒有續航紀錄。續航從 v0.9.11 開始記錄，之後的新行程會出現在這裡。"
+                                : "這段期間沒有電量紀錄。")
+                    .font(.footnote).foregroundColor(Theme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else {
                 GeometryReader { geo in chart(geo.size) }
                     .frame(height: 140)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("電量走勢")
-                    .accessibilityValue(trend.last.map { "最後讀到 \($0.battery)%，\(TripFormat.day.string(from: $0.time))" } ?? "")
+                    .accessibilityLabel(trendInKm ? "續航走勢" : "電量走勢")
+                    .accessibilityValue(trend.last.map { "最後讀到 \(text($0))，\(TripFormat.day.string(from: $0.time))" } ?? "")
                 HStack {
                     Text(label(start))
                     Spacer()
@@ -261,8 +271,12 @@ private struct BatteryTrendCard: View {
                 }
                 .font(.caption2).foregroundColor(Theme.secondary).monospacedDigit()
                 .padding(.trailing, Self.axis)
-                Text("實線是行駛中讀到的電量；虛線是兩趟之間沒有連線，只知道頭尾：上升是充過電，下降是停車時的耗電。按住圖可看當時電量。")
+                Text("實線是行駛中讀到的電量；虛線是兩趟之間沒有連線，只知道頭尾：上升是充過電，下降是停車時的耗電。按住圖可看當時數值。")
                     .font(.footnote).foregroundColor(Theme.secondary)
+                if showsRange {
+                    Text("續航是車子的估算。v0.9.11 之前的行程沒有續航紀錄，只能用 % 查看。")
+                        .font(.footnote).foregroundColor(Theme.secondary)
+                }
             }
             if days > store.keepDays {
                 Text("行程目前只保留 \(store.keepDays) 天，更早的電量已刪除；可在下方「自動刪除」改長。")
@@ -270,11 +284,13 @@ private struct BatteryTrendCard: View {
             }
         }
         .card()
-        .task(id: Key(days: days, count: store.trips.count, first: store.trips.first?.id, last: store.trips.last?.id,
+        .task(id: Key(days: days, showsRange: showsRange, count: store.trips.count, first: store.trips.first?.id, last: store.trips.last?.id,
                       points: store.current?.points.count, clock: Int(Date().timeIntervalSince1970 / 300))) {
             let now = Date()
             end = now
+            trendInKm = showsRange
             trend = BatteryTrend(trips: store.trips + (store.current.map { [$0] } ?? []),
+                                 value: showsRange ? \TripPoint.rangeKm : \TripPoint.battery,
                                  since: now.addingTimeInterval(-span))
         }
     }
@@ -283,11 +299,16 @@ private struct BatteryTrendCard: View {
         (days == 1 ? Self.hour : Self.date).string(from: date)
     }
 
+    private func text(_ point: BatteryTrend.Point) -> String {
+        trendInKm ? "\(point.value) km" : "\(point.value)%"
+    }
+
     private func chart(_ size: CGSize) -> some View {
         let axis = Self.axis
         let w = max(size.width - axis, 1), h = size.height
+        let top = trendInKm ? trend.rangeTop : 100
         let at = { (p: BatteryTrend.Point) in
-            CGPoint(x: CGFloat(p.time.timeIntervalSince(start) / span) * w, y: h * (1 - CGFloat(p.battery) / 100))
+            CGPoint(x: CGFloat(p.time.timeIntervalSince(start) / span) * w, y: h * (1 - CGFloat(p.value) / CGFloat(top)))
         }
         let line = { (recorded: Bool) in
             Path { path in
@@ -298,11 +319,11 @@ private struct BatteryTrendCard: View {
             trend.nearest(to: start.addingTimeInterval(Double(min(max(x, 0), w) / w) * span))
         }
         return ZStack(alignment: .topLeading) {
-            ForEach([0, 50, 100], id: \.self) { percent in
-                let y = h * (1 - CGFloat(percent) / 100)
+            ForEach([0, top / 2, top], id: \.self) { level in
+                let y = h * (1 - CGFloat(level) / CGFloat(top))
                 Path { p in p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
                     .stroke(Theme.hairline, lineWidth: 1)
-                Text("\(percent)%").font(.caption2).foregroundColor(Theme.secondary)
+                Text(trendInKm ? "\(level)" : "\(level)%").font(.caption2).foregroundColor(Theme.secondary)
                     .position(x: w + axis / 2 + 2, y: min(max(y, 6), h - 6))
             }
             ZStack {
@@ -314,14 +335,14 @@ private struct BatteryTrendCard: View {
             if let mark = picked ?? trend.last {
                 let point = at(mark)
                 // Half the label's width, so it stays inside the plot.
-                let half: CGFloat = picked == nil ? 18 : 75
+                let half: CGFloat = picked == nil ? (trendInKm ? 28 : 18) : 85
                 let labelX: CGFloat = min(max(point.x, half), w - half)
                 // Below the line when it is high, above it when low.
                 let labelY: CGFloat = point.y < h / 2 ? point.y + 18 : point.y - 18
                 Circle().fill(Theme.accent).frame(width: 8, height: 8)
                     .overlay(Circle().stroke(Theme.surface, lineWidth: 2))
                     .position(x: max(point.x, 0), y: point.y)
-                Text(picked == nil ? "\(mark.battery)%" : "\(mark.battery)% · \(TripFormat.day.string(from: mark.time))")
+                Text(picked == nil ? text(mark) : "\(text(mark)) · \(TripFormat.day.string(from: mark.time))")
                     .font(.caption.weight(.semibold)).foregroundColor(Theme.text).monospacedDigit()
                     .fixedSize()
                     .padding(.horizontal, 4)

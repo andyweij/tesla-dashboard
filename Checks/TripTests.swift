@@ -95,15 +95,28 @@ struct TripTests {
         let a = trip(0, [nil, 80, 80, 80, 79, 79, 79]), b = trip(1000, [90, 89])
         let trend = BatteryTrend(trips: [b, a])
         precondition(trend.lines.map(\.recorded) == [true, false, true])
-        precondition(trend.lines[0].points.map(\.battery) == [80, 79, 79])
+        precondition(trend.lines[0].points.map(\.value) == [80, 79, 79])
         precondition(trend.lines[0].points.map { $0.time.timeIntervalSince(t0) } == [10, 40, 60])
-        precondition(trend.lines[1].points.map(\.battery) == [79, 90] && trend.last?.battery == 89)
-        precondition(trend.nearest(to: t0.addingTimeInterval(100))?.battery == 79)
+        precondition(trend.lines[1].points.map(\.value) == [79, 90] && trend.last?.value == 89)
+        precondition(trend.nearest(to: t0.addingTimeInterval(100))?.value == 79)
         // Window edge: the line leading into the first trip shown stays, earlier trips go.
         let window = BatteryTrend(trips: [a, b], since: t0.addingTimeInterval(500))
         precondition(window.lines.map(\.recorded) == [false, true])
         precondition(BatteryTrend(trips: [a, b], since: t0.addingTimeInterval(5000)).lines.isEmpty)
         precondition(BatteryTrend(trips: [trip(0, [nil, nil])]).lines.isEmpty && BatteryTrend().last == nil)
+
+        // Range: recorded with each point; older trips saved without it still load and are left out.
+        var ranged = TripRecorder()
+        for s in 0...10 {
+            _ = ranged.ingest(.init(time: t0.addingTimeInterval(5000 + Double(s)), gear: "D", speed: 36, powerKW: 18,
+                                    odometerKm: nil, battery: 80, rangeKm: s < 8 ? 380 : 379))
+        }
+        precondition(ranged.trip!.points.map(\.rangeKm) == [380, 380, 379])
+        let km = BatteryTrend(trips: [a, b, ranged.trip!], value: \.rangeKm)
+        precondition(km.lines.map(\.recorded) == [true] && km.lines[0].points.map(\.value) == [380, 379])
+        precondition(km.rangeTop == 400 && BatteryTrend().rangeTop == 100)
+        let old = try! JSONDecoder().decode(TripPoint.self, from: Data(#"{"t":5,"km":0.1,"battery":80,"power":18}"#.utf8))
+        precondition(old.battery == 80 && old.rangeKm == nil)
 
         print("PASS: battery trend, trip start/end, distance, energy, regen, gaps, point limit, storage and pruning")
     }

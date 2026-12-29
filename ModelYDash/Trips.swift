@@ -9,6 +9,8 @@ struct TripPoint: Codable, Equatable {
     var battery: Int?
     /// Average power (kW) since the previous point; negative while regenerating.
     var power: Double?
+    /// The car's estimated range (km); nil in trips recorded before v0.9.11.
+    var rangeKm: Int?
 }
 
 /// What Gemini answered about a trip or a period; kept with the trip on this phone.
@@ -70,12 +72,12 @@ struct Trip: Codable, Equatable, Identifiable {
     }
 }
 
-/// Battery % over time across trips. The battery is only read while connected, so the stretch between two
+/// Battery % or estimated range over time across trips. The battery is only read while connected, so the stretch between two
 /// trips is a separate line whose ends are known but whose shape (when it charged, how fast) is not.
 struct BatteryTrend: Equatable {
     struct Point: Equatable {
         var time: Date
-        var battery: Int
+        var value: Int
     }
 
     struct Line: Equatable {
@@ -87,10 +89,11 @@ struct BatteryTrend: Equatable {
     private(set) var lines: [Line] = []
     var last: Point? { lines.last { $0.recorded }?.points.last }
 
-    init(trips: [Trip] = [], since: Date = .distantPast) {
+    /// `value` picks the reading: `\.battery` (%) or `\.rangeKm`. Trips without it are left out.
+    init(trips: [Trip] = [], value: KeyPath<TripPoint, Int?> = \.battery, since: Date = .distantPast) {
         var previous: Point?
         for trip in trips.sorted(by: { $0.start < $1.start }) {
-            var points = Self.points(of: trip)
+            var points = Self.points(of: trip, value)
             // Overlap only happens when the phone's clock was changed.
             if let previous { points.removeAll { $0.time < previous.time } }
             guard let first = points.first, let end = points.last else { continue }
@@ -104,20 +107,26 @@ struct BatteryTrend: Equatable {
         }
     }
 
+    /// Top of the chart for range: the highest value shown, rounded up to a whole 100 km.
+    var rangeTop: Int {
+        let highest = lines.flatMap(\.points).map(\.value).max() ?? 0
+        return max((highest + 99) / 100, 1) * 100
+    }
+
     /// The reading nearest in time, for the value shown while touching the chart.
     func nearest(to time: Date) -> Point? {
         lines.filter(\.recorded).flatMap(\.points)
             .min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
     }
 
-    /// First and last reading plus every change in between: whole percents repeat for minutes.
-    private static func points(of trip: Trip) -> [Point] {
+    /// First and last reading plus every change in between: whole numbers repeat for a while.
+    private static func points(of trip: Trip, _ key: KeyPath<TripPoint, Int?>) -> [Point] {
         var result: [Point] = []
         var latest: Point?
         for p in trip.points {
-            guard let battery = p.battery else { continue }
-            let point = Point(time: trip.start.addingTimeInterval(p.t), battery: battery)
-            if result.last?.battery != battery { result.append(point) }
+            guard let value = p[keyPath: key] else { continue }
+            let point = Point(time: trip.start.addingTimeInterval(p.t), value: value)
+            if result.last?.value != value { result.append(point) }
             latest = point
         }
         if let latest, latest != result.last { result.append(latest) }
@@ -150,6 +159,7 @@ struct TripRecorder: Codable, Equatable {
         var insideTemp: Double? = nil
         var climateOn: Bool? = nil
         var tempSetting: Double? = nil
+        var rangeKm: Int? = nil
     }
 
     private(set) var trip: Trip?
@@ -170,7 +180,8 @@ struct TripRecorder: Codable, Equatable {
         guard var current = trip else {
             guard moving else { return finished }
             trip = Trip(start: r.time, end: r.time, startBattery: r.battery, endBattery: r.battery,
-                        points: [TripPoint(t: 0, km: 0, battery: r.battery, power: r.powerKW.map(Double.init))],
+                        points: [TripPoint(t: 0, km: 0, battery: r.battery, power: r.powerKW.map(Double.init),
+                                           rangeKm: r.rangeKm)],
                         startTemp: r.outsideTemp, endTemp: r.outsideTemp,
                         startInside: r.insideTemp, endInside: r.insideTemp, tempSetting: r.tempSetting)
             lastTime = r.time
@@ -223,7 +234,7 @@ struct TripRecorder: Codable, Equatable {
         if r.time.timeIntervalSince(lastPointTime ?? current.start) >= pointInterval {
             let power = pendingSeconds > 0 ? pendingKWh * 3600 / pendingSeconds : r.powerKW.map(Double.init)
             current.points.append(TripPoint(t: r.time.timeIntervalSince(current.start), km: current.distanceKm,
-                                            battery: r.battery, power: power))
+                                            battery: r.battery, power: power, rangeKm: r.rangeKm))
             lastPointTime = r.time
             pendingKWh = 0
             pendingSeconds = 0
