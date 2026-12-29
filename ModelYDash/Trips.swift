@@ -70,6 +70,61 @@ struct Trip: Codable, Equatable, Identifiable {
     }
 }
 
+/// Battery % over time across trips. The battery is only read while connected, so the stretch between two
+/// trips is a separate line whose ends are known but whose shape (when it charged, how fast) is not.
+struct BatteryTrend: Equatable {
+    struct Point: Equatable {
+        var time: Date
+        var battery: Int
+    }
+
+    struct Line: Equatable {
+        var points: [Point]
+        /// True for readings during a trip, false for the unread time between two trips.
+        var recorded: Bool
+    }
+
+    private(set) var lines: [Line] = []
+    var last: Point? { lines.last { $0.recorded }?.points.last }
+
+    init(trips: [Trip] = [], since: Date = .distantPast) {
+        var previous: Point?
+        for trip in trips.sorted(by: { $0.start < $1.start }) {
+            var points = Self.points(of: trip)
+            // Overlap only happens when the phone's clock was changed.
+            if let previous { points.removeAll { $0.time < previous.time } }
+            guard let first = points.first, let end = points.last else { continue }
+            // Lines that end before the window are left out; one crossing its edge is kept whole
+            // and cut by the chart.
+            if let previous, first.time >= since {
+                lines.append(Line(points: [previous, first], recorded: false))
+            }
+            if end.time >= since { lines.append(Line(points: points, recorded: true)) }
+            previous = end
+        }
+    }
+
+    /// The reading nearest in time, for the value shown while touching the chart.
+    func nearest(to time: Date) -> Point? {
+        lines.filter(\.recorded).flatMap(\.points)
+            .min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
+    }
+
+    /// First and last reading plus every change in between: whole percents repeat for minutes.
+    private static func points(of trip: Trip) -> [Point] {
+        var result: [Point] = []
+        var latest: Point?
+        for p in trip.points {
+            guard let battery = p.battery else { continue }
+            let point = Point(time: trip.start.addingTimeInterval(p.t), battery: battery)
+            if result.last?.battery != battery { result.append(point) }
+            latest = point
+        }
+        if let latest, latest != result.last { result.append(latest) }
+        return result
+    }
+}
+
 /// Turns the once-a-second drive readings into trips.
 ///
 /// A trip starts at the first reading in D, R or N. It ends after 3 minutes in P, or when no

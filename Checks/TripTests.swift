@@ -86,6 +86,25 @@ struct TripTests {
         precondition(later.trips.isEmpty)
 
         precondition(TripStore.demo(now: t0).trips.count == 2 && TripStore.demo(now: t0).current != nil)
-        print("PASS: trip start/end, distance, energy, regen, gaps, point limit, storage and pruning")
+
+        // Battery trend: only changes are kept, and the unread time between trips is its own line.
+        func trip(_ start: Double, _ levels: [Int?]) -> Trip {
+            Trip(start: t0.addingTimeInterval(start), end: t0.addingTimeInterval(start + Double(levels.count) * 10),
+                 points: levels.enumerated().map { TripPoint(t: Double($0.offset) * 10, km: 0, battery: $0.element) })
+        }
+        let a = trip(0, [nil, 80, 80, 80, 79, 79, 79]), b = trip(1000, [90, 89])
+        let trend = BatteryTrend(trips: [b, a])
+        precondition(trend.lines.map(\.recorded) == [true, false, true])
+        precondition(trend.lines[0].points.map(\.battery) == [80, 79, 79])
+        precondition(trend.lines[0].points.map { $0.time.timeIntervalSince(t0) } == [10, 40, 60])
+        precondition(trend.lines[1].points.map(\.battery) == [79, 90] && trend.last?.battery == 89)
+        precondition(trend.nearest(to: t0.addingTimeInterval(100))?.battery == 79)
+        // Window edge: the line leading into the first trip shown stays, earlier trips go.
+        let window = BatteryTrend(trips: [a, b], since: t0.addingTimeInterval(500))
+        precondition(window.lines.map(\.recorded) == [false, true])
+        precondition(BatteryTrend(trips: [a, b], since: t0.addingTimeInterval(5000)).lines.isEmpty)
+        precondition(BatteryTrend(trips: [trip(0, [nil, nil])]).lines.isEmpty && BatteryTrend().last == nil)
+
+        print("PASS: battery trend, trip start/end, distance, energy, regen, gaps, point limit, storage and pruning")
     }
 }

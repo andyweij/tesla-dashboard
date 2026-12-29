@@ -33,6 +33,8 @@ struct TripsScreen: View {
                         .card()
                 }
 
+                if store.current != nil || !store.trips.isEmpty { BatteryTrendCard(store: store) }
+
                 if !store.trips.isEmpty {
                     overviewCard
                     Caption("過去行程").padding(.top, 8)
@@ -206,6 +208,140 @@ struct TripCharts: View {
                       yFormat: "%.0f", xUnit: "分", includeZero: true)
         }
     }
+}
+
+/// Battery % of all kept trips on one time axis.
+private struct BatteryTrendCard: View {
+    @ObservedObject var store: TripStore
+    @AppStorage("batteryTrendDays") private var days = 7
+    @State private var trend = BatteryTrend()
+    @State private var end = Date()
+    @GestureState private var touch: CGFloat?
+
+    /// What the chart depends on. The screen redraws four times a second; the trend is only
+    /// worked out again when one of these changes.
+    private struct Key: Equatable {
+        var days: Int, count: Int, first: UUID?, last: UUID?, points: Int?, clock: Int
+    }
+
+    /// Room for the percent labels at the right of the plot.
+    private static let axis: CGFloat = 34
+
+    private var span: TimeInterval { Double(days) * 86_400 }
+    private var start: Date { end.addingTimeInterval(-span) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Caption("電量走勢")
+                Spacer()
+                Picker("期間", selection: $days) {
+                    Text("24 小時").tag(1)
+                    Text("7 天").tag(7)
+                    Text("30 天").tag(30)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 220)
+            }
+            if trend.lines.isEmpty {
+                Text("這段期間沒有電量紀錄。").font(.footnote).foregroundColor(Theme.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 140)
+            } else {
+                GeometryReader { geo in chart(geo.size) }
+                    .frame(height: 140)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("電量走勢")
+                    .accessibilityValue(trend.last.map { "最後讀到 \($0.battery)%，\(TripFormat.day.string(from: $0.time))" } ?? "")
+                HStack {
+                    Text(label(start))
+                    Spacer()
+                    Text(label(start.addingTimeInterval(span / 2)))
+                    Spacer()
+                    Text("現在")
+                }
+                .font(.caption2).foregroundColor(Theme.secondary).monospacedDigit()
+                .padding(.trailing, Self.axis)
+                Text("實線是行駛中讀到的電量；虛線是兩趟之間沒有連線，只知道頭尾：上升是充過電，下降是停車時的耗電。按住圖可看當時電量。")
+                    .font(.footnote).foregroundColor(Theme.secondary)
+            }
+            if days > store.keepDays {
+                Text("行程目前只保留 \(store.keepDays) 天，更早的電量已刪除；可在下方「自動刪除」改長。")
+                    .font(.footnote).foregroundColor(Theme.secondary)
+            }
+        }
+        .card()
+        .task(id: Key(days: days, count: store.trips.count, first: store.trips.first?.id, last: store.trips.last?.id,
+                      points: store.current?.points.count, clock: Int(Date().timeIntervalSince1970 / 300))) {
+            let now = Date()
+            end = now
+            trend = BatteryTrend(trips: store.trips + (store.current.map { [$0] } ?? []),
+                                 since: now.addingTimeInterval(-span))
+        }
+    }
+
+    private func label(_ date: Date) -> String {
+        (days == 1 ? Self.hour : Self.date).string(from: date)
+    }
+
+    private func chart(_ size: CGSize) -> some View {
+        let axis = Self.axis
+        let w = max(size.width - axis, 1), h = size.height
+        let at = { (p: BatteryTrend.Point) in
+            CGPoint(x: CGFloat(p.time.timeIntervalSince(start) / span) * w, y: h * (1 - CGFloat(p.battery) / 100))
+        }
+        let line = { (recorded: Bool) in
+            Path { path in
+                for part in trend.lines where part.recorded == recorded { path.addLines(part.points.map(at)) }
+            }
+        }
+        let picked = touch.flatMap { x in
+            trend.nearest(to: start.addingTimeInterval(Double(min(max(x, 0), w) / w) * span))
+        }
+        return ZStack(alignment: .topLeading) {
+            ForEach([0, 50, 100], id: \.self) { percent in
+                let y = h * (1 - CGFloat(percent) / 100)
+                Path { p in p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
+                    .stroke(Theme.hairline, lineWidth: 1)
+                Text("\(percent)%").font(.caption2).foregroundColor(Theme.secondary)
+                    .position(x: w + axis / 2 + 2, y: min(max(y, 6), h - 6))
+            }
+            ZStack {
+                line(false).stroke(Theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                line(true).stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+            .frame(width: w, height: h)
+            .clipped()
+            if let mark = picked ?? trend.last {
+                let point = at(mark)
+                // Half the label's width, so it stays inside the plot.
+                let half: CGFloat = picked == nil ? 18 : 75
+                let labelX: CGFloat = min(max(point.x, half), w - half)
+                // Below the line when it is high, above it when low.
+                let labelY: CGFloat = point.y < h / 2 ? point.y + 18 : point.y - 18
+                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(Theme.surface, lineWidth: 2))
+                    .position(x: max(point.x, 0), y: point.y)
+                Text(picked == nil ? "\(mark.battery)%" : "\(mark.battery)% · \(TripFormat.day.string(from: mark.time))")
+                    .font(.caption.weight(.semibold)).foregroundColor(Theme.text).monospacedDigit()
+                    .fixedSize()
+                    .padding(.horizontal, 4)
+                    .background(Theme.surface.opacity(0.85))
+                    .position(x: labelX, y: labelY)
+            }
+        }
+        .contentShape(Rectangle())
+        // Alongside the scroll view's own gesture, so the page still scrolls from here.
+        .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touch) { value, x, _ in x = value.location.x })
+    }
+
+    private static func format(_ pattern: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_TW")
+        f.dateFormat = pattern
+        return f
+    }
+    private static let hour = format("HH:mm")
+    private static let date = format("M/d")
 }
 
 /// Small stand-in for AnyLayout, which needs iOS 16.
