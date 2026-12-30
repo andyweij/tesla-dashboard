@@ -48,6 +48,10 @@ struct AnalysisSheet: View {
                             }
                             .buttonStyle(PillButtonStyle(prominent: true))
                             .disabled(job != nil || driving)
+                            if job != nil {
+                                Text("模型忙碌時可能要等幾分鐘，最多等 \(Int(Gemini.answerTimeout / 60)) 分鐘。請讓 App 留在畫面上。")
+                                    .font(.footnote).foregroundColor(Theme.secondary)
+                            }
                         } else {
                             Text("還沒有 Gemini 金鑰。到「設定 › Gemini 分析」輸入後即可直接分析；也可以先用下面的按鈕，把內容貼到其他 App。")
                                 .font(.footnote).foregroundColor(Theme.warning)

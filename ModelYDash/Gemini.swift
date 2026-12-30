@@ -9,6 +9,10 @@ enum Gemini {
     /// Used until the owner picks another one.
     static let defaultModel = "gemini-3.5-flash-lite"
 
+    /// The answer arrives in one piece, so nothing is received until it is finished. A busy model can
+    /// take minutes.
+    static let answerTimeout: TimeInterval = 180
+
     enum Failure: LocalizedError, Equatable {
         case badKey, quota, busy, offline, timeout, blocked, unfinished, unreadable, server(Int, String)
 
@@ -16,9 +20,9 @@ enum Gemini {
             switch self {
             case .badKey: return "Gemini 不接受這把金鑰。請到設定檢查或重新輸入。"
             case .quota: return "已達 Gemini 用量上限。請稍後再試，或到 Google AI Studio 查看額度。"
-            case .busy: return "Gemini 目前忙碌，請稍後再試。"
+            case .busy: return "Gemini 目前忙碌。請稍後再試，或換一個模型。"
             case .offline: return "沒有網路連線。"
-            case .timeout: return "等候 Gemini 回覆逾時，請再試一次。"
+            case .timeout: return "等候 Gemini 回覆逾時，可能是這個模型目前很忙。請稍後再試，或換一個模型。"
             case .blocked: return "Gemini 沒有回答這次的內容。"
             case .unfinished: return "Gemini 的回答沒有寫完，請再試一次。"
             case .unreadable: return "看不懂 Gemini 的回覆，請再試一次。"
@@ -72,7 +76,7 @@ enum Gemini {
     ]
 
     static func request(_ text: String, model: String, key: String, endpoint: URL = endpoint) throws -> URLRequest {
-        var request = URLRequest(url: endpoint, timeoutInterval: 60)
+        var request = URLRequest(url: endpoint, timeoutInterval: answerTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // In a header, never in the URL, so it does not end up in logs.
@@ -98,6 +102,7 @@ enum Gemini {
     static func send(_ request: URLRequest) async throws -> (Data, Int) {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
+        config.timeoutIntervalForRequest = request.timeoutInterval
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         do {
